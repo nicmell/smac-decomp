@@ -1,0 +1,14 @@
+.mac/
+OpenSMACX/
+Sid Meier's Alpha Centauri/
+*.exe
+*.dll
+*.dylib
+*.so
+*.apk
+*.idb
+*.i64
+*.id[012]
+*.nam
+*.til
+.DS_Store

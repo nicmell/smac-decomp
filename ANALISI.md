@@ -1,0 +1,86 @@
+# Sid Meier’s Alpha Centauri su Mac e Android
+
+Studio privato. Il primo obiettivo è usare l’espansione Alien Crossfire (terranx.exe) in una finestra macOS. Il secondo è valutare un port Android ARM64 che traduca staticamente la logica x86 e usi i dati dell’installazione originale.
+
+## 15 dicembre 2026 — menu principale raggiunto sul Mac
+
+- Mac Apple M5, macOS 26.6.2 arm64. Rosetta verificata eseguendo un processo x86_64.
+- Wine Stable 11.0_1 è estratto in `.mac/wine`. L’archivio della [release macOS](https://github.com/Gcenx/macOS_Wine_builds/releases/tag/11.0_1) ha SHA-256 `b50dc50ec7f41d58b115a6b685d4d1315ba3c797bd3aa0f49213f2703cb82388`, verificato prima dell’estrazione. Il prefisso Wine è in `.mac/prefix`, la copia di gioco in `.mac/game`.
+- Primo avvio con le impostazioni originali, incluso `DirectDraw=0`. Wine ha riportato un accesso in lettura a 0x00000008 all’indirizzo 0x004D5795. Log in `.mac/session.log`.
+- Al secondo avvio, dopo l’inizializzazione del prefisso, ho impostato `DisableOpeningMovie=1` nella copia di `Alpha Centauri.Ini`. Il menu principale è apparso in una finestra di 1024 × 768 punti. Cattura della finestra in `.mac/verifica.png`. Il ruolo del filmato nel crash resta da isolare. Partita, audio e salvataggi ancora da provare.
+
+## 15 dicembre 2026 — Alien Crossfire verificato
+
+Il bersaglio precisato è `terranx.exe`. Avviata la copia in `.mac/game` con il prefisso già configurato. La finestra Wine misura 1024 × 768 punti e mostra il titolo Alien Crossfire con il menu principale. Cattura del menu in `.mac/verifica-terranx.png`. Log in `.mac/terranx-session.log`. Da verificare partita, audio e salvataggio.
+
+IDA Free 9.5 ha aperto il file nella cartella originale e ha mostrato il database `terranx.exe.i64` in caricamento. Image base 0x00400000, entry point RVA 0x00246C9D. Il database storico di OpenSMACX è in `OpenSMACX/terranx_ORIG_200_v3_7.5.SP3.idb`. La corrispondenza della sua revisione con il PE locale resta da verificare. Per collegare la sessione corrente, in IDA scegliere **Edit → Plugins → MCP** e usare l’indirizzo indicato in Output.
+
+Per riaprire il gioco dopo averlo chiuso, dalla cartella che contiene questo documento:
+
+```sh
+(
+  cd .mac/game || exit 1
+  WINEPREFIX="$(cd ../prefix && pwd)" WINEDLLOVERRIDES='mscoree,mshtml=' \
+    MVK_CONFIG_LOG_LEVEL=0 WINEDEBUG=-all \
+    '../wine/Wine Stable.app/Contents/Resources/wine/bin/wine' \
+    explorer /desktop=SMAX,1024x768 terranx.exe
+)
+```
+
+## Materiale per il port
+
+- Per il confronto storico, il gioco base è `Sid Meier's Alpha Centauri/terran.exe`, PE32 i386, SHA-256 `f3d10f92d2b4b5d6ce0cdef740f8af3ce90c8f97cbe7707932888c052ec79ced`. La copia nella radice è identica. Image base 0x00400000, entry point RVA 0x002616BD. IDA MCP ha risposto a `initialize` via POST su `http://127.0.0.1:13337/mcp`.
+- Entrambi gli eseguibili importano ADVAPI32, SHELL32, DDRAW, KERNEL32, USER32, GDI32, WINMM, MSVFW32, DSOUND, comdlg32 e DPLAYX. L’elenco statico identifica i sottosistemi da indagare. Per stabilire quali servono al menu occorre osservare l’avvio.
+- L’espansione `terranx.exe` ha SHA-256 `573fd44cf18392da7cd048e2d8c24a8e130034364f374647e34e79a6c621d6f4`. OpenSMACX al commit `2f7f4e24faddbaa5b97ee76d5e3dccfd855e4a8c` documenta 420 funzioni decompilate e reindirizzate in una DLL x86. Il [patcher](https://github.com/b-casey/OpenSMACX/blob/2f7f4e24faddbaa5b97ee76d5e3dccfd855e4a8c/tools/opensmac_patcher.py) scrive a offset fissi dell’espansione. Usare sorgenti e nomi per riconoscere funzioni omologhe in IDA, verificando ogni corrispondenza sulla revisione locale di terranx.exe.
+- [pc_decomp_ts2](https://github.com/phys-winner/pc_decomp_ts2) traduce il codice ospite x86 in C e lo compila per ARM con un runtime Win32. La configurazione e gli adattamenti del motore dipendono dalla revisione del gioco.
+
+## Ripresa proposta
+
+1. Da Quick Start, raggiungere la mappa, avanzare un turno e salvare. Chiudere il gioco e ricaricare il salvataggio. Conservare posizione, turno e salvataggio per il confronto con Android.
+2. Prima di scegliere la struttura del port, identificare in IDA una funzione deterministica raggiunta durante il turno. Misurare ingressi, risultato e memoria modificata nell’originale. Verificare che il traduttore possa generare C per quella funzione e riprodurre le stesse osservazioni su ARM64.
+3. Solo dopo questa prova, tracciare il percorso fino al menu e le chiamate effettive a Win32, grafica e file. Usare la traccia per stimare il lavoro di adattamento e sottoporre il piano di implementazione a revisione. Primo traguardo visibile su Android: menu renderizzato e reattivo al tocco.
+
+## 15 dicembre 2026 — collegamento IDA e prima funzione candidata
+
+- MCP raggiungibile da questo Mac su `http://127.0.0.1:13337/mcp`. IDA identifica `start` a 0x00646C9D. I primi 32 byte letti dal database coincidono con quelli all’entry point del PE. SHA-256 identico per originale e copia Wine.
+- La funzione a 0x004F8090 ha 29 istruzioni, prende due interi e chiama soltanto `abs`. Il disassemblato corrisponde a `vector_dist(int, int)` in [map.cpp](https://github.com/b-casey/OpenSMACX/blob/2f7f4e24faddbaa5b97ee76d5e3dccfd855e4a8c/src/map.cpp). Calcola una distanza sulla mappa. La corrispondenza riguarda questa funzione specifica.
+- Prima prova proposta per il port: raccogliere ingressi e risultati della routine x86 per distanze nulle, negative e asimmetriche, quindi confrontarli con quelli del codice tradotto su ARM64. Questa sessione ha verificato la corrispondenza statica. L’esecuzione della routine durante un turno e il confronto ARM64 restano da verificare.
+
+## 15 dicembre 2026 — prima ricompilazione statica eseguita su ARM64
+
+La routine di distanza di Alien Crossfire e la sua dipendenza sono state tradotte direttamente dal PE e compilate su Apple Silicon. Il confronto copre tutte le 16.641 coppie di interi (dx, dy) nel quadrato da −64 a +64, estremi inclusi.
+
+| Percorso | Risultato |
+| --- | --- |
+| Byte x86 del PE eseguiti con Unicorn 2.1.4 in modalità i386 | 16.641 ritorni al chiamante. Risultati originali in `.mac/vector-dist/x86.csv` |
+| C++ di OpenSMACX compilato per macOS ARM64 | 16.641 valori di ritorno coincidenti con l’originale |
+| C generato dai byte x86 con pcrecomp, compilato per macOS ARM64 | 16.641 valori di ritorno coincidenti. Per ogni chiamata verificati anche ESP al ritorno e conservazione di EBX, ESI, EDI ed EBP |
+| Stesso C compilato con Android NDK 27.2.12479018 per API 29 | Libreria ELF AArch64 in `.mac/vector-dist/libvector_dist.so` collegata con controllo dei simboli irrisolti. Entrambe le funzioni esportate. Esecuzione su Android ancora da verificare |
+
+### Come riprendere la prova
+
+La cartella di lavoro è `.mac/vector-dist/`. Il PE è `.mac/game/terranx.exe`, con SHA-256 indicato sopra. Il riferimento x86 usa la sezione .text caricata al suo indirizzo virtuale e uno stack i386 con indirizzo di ritorno sentinella. Il CSV riporta dx, dy e risultato EAX, con SHA-256 `f009b074fcac0f7f0ddfc92d11e363b5111327d650454a45e61161e9bad3ca09`.
+
+Il generatore è [pcrecomp 904ac31](https://github.com/sp00nznet/pcrecomp/tree/904ac3129d0c9d05efbeec19a1dce6abbe7f5d26), revisione indicata da pc_decomp_ts2, usata qui nella versione upstream. Capstone 5.0.6 e Unicorn sono in `.mac/analisi-env`. Il generatore ha ricevuto due intervalli con estremo finale escluso: 0x004F8090–0x004F80CB e 0x00644F3A–0x00644F45 (abs). Sono state usate le funzioni linear_disassemble_function e lift_function_linear in tools/lift/generate.py e le definizioni di stato del suo difftest. C generato in `.mac/vector-dist/lifted.c`, libreria macOS in `.mac/vector-dist/lifted.dylib`. Il confronto C++ indipendente usa vector_dist.cpp e reference.dylib nella stessa cartella.
+
+Compilazioni a un job con ottimizzazione -O2, misurate con /usr/bin/time -l sul Mac.
+
+| Artefatto | Tempo reale | RSS massimo |
+| --- | ---: | ---: |
+| Riferimento OpenSMACX per macOS | 0,24 s | 39.239.680 byte |
+| Traduzione per macOS | 0,07 s | 40.943.616 byte |
+| Traduzione per Android | 0,27 s | 41.271.296 byte |
+
+Prossima verifica: caricare libvector_dist.so nell’emulatore Android ARM64 e confrontare i ritorni con lo stesso CSV. È configurato un AVD Pixel_8a; al termine di questa prova adb non riportava dispositivi connessi. Resta poi da scegliere un percorso del gioco che coinvolga dati reali, prima di stimare il lavoro sui servizi Win32 e sul menu.
+
+## 15 dicembre 2026 — prima routine eseguita su Android
+
+L’emulatore Pixel 8a (Android API 36, arm64-v8a) ha caricato la libreria destinata ad API 29. Un processo nativo ha invocato la funzione per ciascuna delle 16.641 righe del CSV x86, verificando il risultato EAX, la posizione di ESP al ritorno e i valori iniziali di EBX, EBP, ESI ed EDI. Tutti i confronti sono passati. Il CSV arriva da Unicorn. Questa prova misura l’esecuzione di una routine isolata con uno stack ospite sintetico.
+
+Controllo negativo: sostituito il risultato atteso della prima coppia (−64, −64) con −1. Il processo ha riportato 64 come risultato effettivo ed è uscito con codice 3. La copia del CSV sul Mac conserva i risultati originali.
+
+Per ripetere sullo stesso Mac, avviare un AVD ARM64, copiare `.mac/android-run/compare`, `.mac/vector-dist/libvector_dist.so` e `.mac/vector-dist/x86.csv` nella stessa directory temporanea di adb. Nella shell Android, dalla directory della prova, eseguire `chmod 700 compare && ./compare < x86.csv`. Il programma cerca la libreria accanto al proprio eseguibile. In questa sessione l’AVD è stato avviato in modalità read-only, senza snapshot, e spento a fine prova. Compilazione del programma di confronto: 1 job, 0,32 s, RSS massimo 40.960.000 byte. Emulatore: 1 istanza da 2.048 MiB di RAM guest, 27,52 s complessivi, RSS massimo 4.274.651.136 byte.
+
+### Prossimo confronto con lo stato della mappa
+
+Nel PE locale l’intervallo 0x005A5910–0x005A5987 (fine esclusa) contiene la variante di vector_dist che riceve le coordinate di due caselle. Il binario incorpora il calcolo della distanza orizzontale e legge il bit 0 a 0x0094988C, la soglia a 0x0068FAF0 e la larghezza a 0x00949870. Gli indirizzi corrispondono alle variabili MapIsFlat, MapLongitude e MapLongitudeBounds di OpenSMACX. Il ramo che attraversa il bordo scatta se il bit è zero e la distanza orizzontale supera la soglia. Confrontare mappe piatte e circolari, includendo il caso esattamente sulla soglia e il primo oltre. Per collegare la prova a una partita reale occorrono ancora un salvataggio e lo stato osservato nel gioco.
