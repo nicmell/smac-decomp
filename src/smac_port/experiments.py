@@ -6,11 +6,15 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Function:
-    """A routine of terranx.exe: absolute addresses [start, end) that end with its ret."""
+    """A routine of terranx.exe: absolute addresses [start, end) that end with its ret.
+
+    With noreturn_tail, the range ends with a call to a routine that does not return.
+    """
 
     name: str
     start: int
     end: int
+    noreturn_tail: bool = False
 
     @property
     def symbol(self) -> str:
