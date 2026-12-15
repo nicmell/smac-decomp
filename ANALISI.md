@@ -103,3 +103,27 @@ Il clone contiene il diario. Per ricreare i 62.721 confronti oggi servono anche 
 2. Generare in locale il riferimento x86 con Unicorn. Compilare il C tradotto e un piccolo programma di confronto per il Mac ARM64 e per Android. Eseguire quest’ultimo via adb su un emulatore esplicitamente selezionato.
 3. Scrivere prima i test per tre difetti: una revisione diversa accettata agli indirizzi della revisione nota; un risultato ARM64 errato al bordo della mappa accettato come valido; una prova interrotta prima dell’ultimo caso registrata come completa. Verificare i percorsi pubblici dei comandi.
 4. Collaudare da un checkout separato, con il solo percorso esterno all’EXE e senza usare CSV, librerie o runner già pronti. Accettazione: 16.641 e 46.080 corrispondenze, fallimento osservabile sul controllo negativo, output generato fuori dal commit. Registrare i comandi e le misure.
+
+## 15 dicembre 2026 — prove riprodotte da un clone pulito
+
+La prima feature è implementata secondo il piano. I comandi e le dipendenze sono descritti in README.md.
+
+Collaudo da un clone in un percorso con spazi e apostrofo, senza `.mac/` né `build/`, con il solo percorso esterno a terranx.exe: `uv sync`, `uv run smac setup`, `uv run smac generate --exe …` e `uv run smac compare-host`. Sul Mac ARM64 sono risultate 16.641 e 46.080 corrispondenze. Il controllo negativo è fallito come atteso alla riga 4.221, con risultato atteso 2 ed effettivo 1. I due CSV generati hanno gli SHA-256 registrati nelle voci precedenti, comprese le terminazioni CRLF. Il generatore ora li verifica a ogni esecuzione. Il C tradotto coincide con quello in `.mac/` a meno del preambolo. Lo stesso comando ha funzionato anche lanciato da un’altra directory con `uv run --project`.
+
+Su Android, l’AVD Pixel 8a è stato avviato senza finestra, in modalità read-only e senza snapshot, sulla porta 5580. `uv run smac compare-android --serial emulator-5580` ha dato le stesse corrispondenze e lo stesso esito del controllo negativo. La directory remota sotto `/data/local/tmp` è stata rimossa al termine. Un serial inesistente produce un errore senza compilare né copiare file.
+
+Il programma di confronto scrive argomenti e variabili globali con scritture tipizzate a 32 bit nella finestra ospite. La compilazione per Android non riporta più l’avviso sul qualificatore volatile. Ciascuno dei tre test di regressione fallisce quando si reintroduce il suo difetto: controllo SHA-256 rimosso, confronto del risultato rimosso, conteggio dei casi ignorato.
+
+Misure con /usr/bin/time -l, 1 job ciascuna.
+
+| Esecuzione | Tempo reale | RSS massimo |
+| --- | ---: | ---: |
+| `smac generate` con pcrecomp già scaricato | 0,72 s | 62.226.432 byte |
+| Compilazione del confronto per macOS | 0,25 s | 42.369.024 byte |
+| `smac compare-host`, compilazione inclusa | 0,15 s | 43.843.584 byte |
+| Compilazione del confronto con NDK 27.2.12479018 | 0,33 s | 44.433.408 byte |
+| `smac compare-android`, compilazione e adb inclusi | 1,11 s | 44.318.720 byte |
+| Emulatore, 2.048 MiB guest, avvio e spegnimento | 29,44 s | 3.932.569.600 byte |
+| `smac-gate` | 0,32 s | 49.610.752 byte |
+
+Il primo `smac generate` in un clone scarica anche l’archivio di pcrecomp: 3,6 s complessivi su questa rete. GitHub genera l’archivio al momento della richiesta. Un cambio di compressione cambierebbe lo SHA-256 e fermerebbe `setup` e `generate` anche con il commit corretto.
