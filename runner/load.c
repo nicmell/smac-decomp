@@ -45,6 +45,16 @@ uint32_t g_icall_trace_idx, g_icall_count;
 #define PLAYERS 0x00946A50u
 #define PLAYER_SIZE 1436u
 #define PLAYER_COUNT 8
+#define MAP_WIDTH 0x00949870u
+#define MAP_HEIGHT 0x00949874u
+#define UNITS 0x00952828u
+#define UNIT_SIZE 52u
+#define UNIT_LIMIT 2048
+#define UNIT_COUNT 0x009A64C8u
+#define BASES 0x0097D040u
+#define BASE_SIZE 308u
+#define BASE_LIMIT 512
+#define BASE_COUNT 0x009A64CCu
 #define NAME_LENGTH 24u
 #define YEAR_LENGTH 16u
 
@@ -334,6 +344,54 @@ static void print_text(const char *name, uint32_t address, uint32_t length) {
   putchar('\n');
 }
 
+static int16_t read16(uint32_t address) {
+  int16_t value;
+  memcpy(&value, guest(address, 2), 2);
+  return value;
+}
+
+/* Lines of smac_port.saveload.map_summary. */
+static void print_map_summary(int32_t player) {
+  printf("map %" PRId32 "x%" PRId32 "\n", (int32_t)read32(MAP_WIDTH),
+         (int32_t)read32(MAP_HEIGHT));
+  int32_t bases = (int32_t)read32(BASE_COUNT);
+  if (bases < 0 || bases > BASE_LIMIT) {
+    printf("bases invalid count %" PRId32 "\n", bases);
+  } else {
+    int32_t own = 0;
+    for (uint32_t index = 0; index < (uint32_t)bases; index++) {
+      own += *guest(BASES + BASE_SIZE * index + 4u, 1) == player;
+    }
+    printf("own-bases %" PRId32 " of %" PRId32 ":", own, bases);
+    for (uint32_t index = 0; index < (uint32_t)bases; index++) {
+      uint32_t record = BASES + BASE_SIZE * index;
+      if (*guest(record + 4u, 1) == player) {
+        printf(" %" PRIu32 "(%d,%d)", index, read16(record),
+               read16(record + 2u));
+      }
+    }
+    putchar('\n');
+  }
+  int32_t units = (int32_t)read32(UNIT_COUNT);
+  if (units < 0 || units > UNIT_LIMIT) {
+    printf("units invalid count %" PRId32 "\n", units);
+  } else {
+    int32_t own = 0;
+    for (uint32_t index = 0; index < (uint32_t)units; index++) {
+      own += *guest(UNITS + UNIT_SIZE * index + 14u, 1) == player;
+    }
+    printf("own-units %" PRId32 " of %" PRId32 ":", own, units);
+    for (uint32_t index = 0; index < (uint32_t)units; index++) {
+      uint32_t record = UNITS + UNIT_SIZE * index;
+      if (*guest(record + 14u, 1) == player) {
+        printf(" %" PRIu32 "(%d,%d)p%d", index, read16(record),
+               read16(record + 2u), read16(record + 10u));
+      }
+    }
+    putchar('\n');
+  }
+}
+
 static int load_guest(const char *path) {
   FILE *file = fopen(path, "rb");
   if (file == NULL) {
@@ -411,6 +469,9 @@ int main(int argc, char **argv) {
     print_text("leader-name", record + 0x34u, NAME_LENGTH);
     print_text("leader-title", record + 0x4Cu, NAME_LENGTH);
     print_text("faction-noun", record + 0x2E4u, NAME_LENGTH);
+    if (status == 0) {
+      print_map_summary(player);
+    }
   }
 
   uint32_t year_arguments[1] = {YEAR_BUFFER};

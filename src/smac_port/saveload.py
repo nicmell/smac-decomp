@@ -130,6 +130,19 @@ PLAYER = 0x00939284
 PLAYERS = 0x00946A50
 PLAYER_SIZE = 1436
 PLAYER_COUNT = 8
+# Map and object arrays of OpenSMACX: MapLongitudeBounds and MapLatitudeBounds,
+# Vehs[2049] and VehCurrentCount, Bases[512] and BaseCurrentCount. The unit
+# array ends at 0x0096C85C, where the next global starts.
+MAP_WIDTH = 0x00949870
+MAP_HEIGHT = 0x00949874
+UNITS = 0x00952828
+UNIT_SIZE = 52
+UNIT_LIMIT = 2048
+UNIT_COUNT = 0x009A64C8
+BASES = 0x0097D040
+BASE_SIZE = 308
+BASE_LIMIT = 512
+BASE_COUNT = 0x009A64CC
 NAME_FIELDS = (("leader-name", 0x34), ("leader-title", 0x4C), ("faction-noun", 0x2E4))
 NAME_LENGTH = 24
 
@@ -432,6 +445,8 @@ class LoadMachine:
                 f"{name} {_text(memory(record + offset, NAME_LENGTH))}"
                 for name, offset in NAME_FIELDS
             ]
+            if status == 0:
+                lines += map_summary(memory, player)
         return lines
 
     def load(self) -> Outcome:
@@ -442,6 +457,44 @@ class LoadMachine:
         lines.append(f"popup-year {_text(self.read(YEAR_BUFFER, 16))}")
         lines.append(f"year-call {'clean' if year_clean else 'dirty'}")
         return Outcome("\n".join(lines) + "\n", tuple(self.file.reads))
+
+
+SUMMARY_KEYS = ("map ", "own-bases ", "own-units ", "bases invalid", "units invalid")
+
+
+def map_summary(memory: Callable[[int, int], bytes], player: int) -> list[str]:
+    """Return the map size and the bases and units of player, as runner/load.c prints them.
+
+    Each item is its array index and tile; a unit also has its prototype. A
+    count outside its array gives one invalid line and no item.
+    """
+
+    def i32(address: int) -> int:
+        return int(struct.unpack("<i", memory(address, 4))[0])
+
+    lines = [f"map {i32(MAP_WIDTH)}x{i32(MAP_HEIGHT)}"]
+    base_count = i32(BASE_COUNT)
+    if 0 <= base_count <= BASE_LIMIT:
+        own = []
+        for index in range(base_count):
+            x, y, faction = struct.unpack("<hhB", memory(BASES + BASE_SIZE * index, 5))
+            if faction == player:
+                own.append(f"{index}({x},{y})")
+        lines.append(f"own-bases {len(own)} of {base_count}: {' '.join(own)}".rstrip())
+    else:
+        lines.append(f"bases invalid count {base_count}")
+    unit_count = i32(UNIT_COUNT)
+    if 0 <= unit_count <= UNIT_LIMIT:
+        own = []
+        for index in range(unit_count):
+            record = memory(UNITS + UNIT_SIZE * index, 15)
+            x, y, prototype, faction = struct.unpack("<hh6xh2xB", record)
+            if faction == player:
+                own.append(f"{index}({x},{y})p{prototype}")
+        lines.append(f"own-units {len(own)} of {unit_count}: {' '.join(own)}".rstrip())
+    else:
+        lines.append(f"units invalid count {unit_count}")
+    return lines
 
 
 def turn_offset(reads: Sequence[Read]) -> int:
@@ -535,3 +588,6 @@ def check_all(
             f"{key} {_field(case.expected, key)}" for key in ("status", "turn", "popup-year")
         )
         log(f"{case.name}: same report as the oracle, {fields}")
+        for line in case.expected.splitlines():
+            if line.startswith(SUMMARY_KEYS):
+                log(f"  {line}")
