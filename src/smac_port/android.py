@@ -67,19 +67,22 @@ class Device:
         return self.run(["shell", command], check=check)
 
     @contextmanager
-    def staged(self, files: Sequence[Path]) -> Iterator[Execute]:
-        """Push files to a fresh directory, yield a runner there, and remove the directory."""
+    def staged(self, files: Sequence[Path], executable: str = "compare") -> Iterator[Execute]:
+        """Push files to a fresh directory, yield a runner there, and remove the directory.
+
+        The runner runs the pushed executable with one argument and a pushed file as input.
+        """
         remote = f"{REMOTE_PARENT}/smac-compare-{uuid.uuid4().hex[:12]}"
         self.shell(f"mkdir {shlex.quote(remote)}")
         try:
             for path in files:
                 self.run(["push", str(path), f"{remote}/{path.name}"])
-            self.shell(f"chmod 700 {shlex.quote(remote)}/compare")
+            self.shell(f"chmod 700 {shlex.quote(remote)}/{shlex.quote(executable)}")
 
-            def execute(experiment: str, csv: str) -> tuple[str, int]:
+            def execute(argument: str, stdin: str) -> tuple[str, int]:
                 command = (
                     f"cd {shlex.quote(remote)} && "
-                    f"./compare {shlex.quote(experiment)} < {shlex.quote(csv)}"
+                    f"./{shlex.quote(executable)} {shlex.quote(argument)} < {shlex.quote(stdin)}"
                 )
                 result = self.shell(command, check=False)
                 return result.stdout + result.stderr, result.returncode
