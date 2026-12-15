@@ -80,6 +80,8 @@ void sub_005A9760(void) {
   g_esp += 4;
 }
 void sub_005C89B0(void) { g_esp += 4; }
+void sub_00579840(void) { g_eax = 1; g_esp += 4; }
+void sub_005BFE90(void) { g_eax = 7; g_esp += 4; }
 """
 # Two records of 4 bytes from the save, then the count that fread returned.
 READ_TWO_RECORDS = "call(sub_00646178, 0x00300200u, 4, 2, stream)"
@@ -94,9 +96,11 @@ def build_fake_load(tmp_path: Path, body: str) -> Path:
     return build.build_load_runner(lifted, tmp_path / "load")
 
 
-def run_load(runner: Path, guest: Path, save: bytes, workdir: Path) -> tuple[str, int]:
+def run_load(
+    runner: Path, guest: Path, save: bytes, workdir: Path, tiles: tuple[str, ...] = ()
+) -> tuple[str, int]:
     result = subprocess.run(
-        [runner, guest], input=save, capture_output=True, cwd=workdir, check=False
+        [runner, guest, *tiles], input=save, capture_output=True, cwd=workdir, check=False
     )
     return result.stdout.decode(), result.returncode
 
@@ -150,3 +154,21 @@ def test_short_guest_memory_is_refused(tmp_path: Path) -> None:
 
     assert returncode == USAGE
     assert "status" not in output
+
+
+# A loaded map 4 wide and 2 high for player 1. The fake is_known gives 1 and
+# the fake veh_at gives 7 for every tile.
+SMALL_MAP_LOADED = "(*at(0x00949870) = 4, *at(0x00949874) = 2, *at(0x00939284) = 1, 0u)"
+
+
+def test_tile_off_map_or_off_parity_never_reaches_guest(tmp_path: Path) -> None:
+    runner = build_fake_load(tmp_path, SMALL_MAP_LOADED)
+    tiles = ("2", "0", "1", "0", "4", "0", "-1", "1")
+
+    output, returncode = run_load(runner, zero_guest(tmp_path), b"save", tmp_path, tiles)
+
+    assert returncode == 0
+    assert "known-tiles 4 of 4\n" in output
+    assert "tile 2,0 is_known 1 veh_at 7\n" in output
+    for invalid in ("1,0", "4,0", "-1,1"):
+        assert f"tile {invalid} invalid\n" in output

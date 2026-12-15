@@ -21,6 +21,8 @@ recomp_func_t recomp_lookup_import(uint32_t va);
 /* Lifted. */
 void sub_005A9760(void); /* load_daemon(path, 0) */
 void sub_005C89B0(void); /* year of the Load Game popup, appended to a string */
+void sub_00579840(void); /* is_known(x, y, faction) */
+void sub_005BFE90(void); /* veh_at(x, y) */
 
 /* Adapters. */
 void sub_00634BB0(void); /* the game's open of a file in its directories */
@@ -47,5 +49,6 @@ __attribute__((noreturn)) void sub_005C5AE0(void);
 __attribute__((noreturn)) void sub_0051E110(void);
 __attribute__((noreturn)) void sub_0064603F(void);
 __attribute__((noreturn)) void sub_00644DFF(void);
+__attribute__((noreturn)) void sub_006262F0(void);
 
 #endif

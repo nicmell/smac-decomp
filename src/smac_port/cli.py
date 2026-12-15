@@ -89,7 +89,12 @@ def compare_android(serial: str, build_dir: Path) -> None:
         comparison.compare_all(execute, print)
 
 
-def _load_cases(build_dir: Path, saves: Sequence[Path]) -> tuple[Path, list[saveload.Case]]:
+Tiles = Sequence[tuple[int, int]]
+
+
+def _load_cases(
+    build_dir: Path, saves: Sequence[Path], tiles: Tiles
+) -> tuple[Path, list[saveload.Case]]:
     output = generated_dir(build_dir)
     missing = [str(output / name) for name in (LOAD_LIFTED, GUEST) if not (output / name).is_file()]
     if missing:
@@ -99,7 +104,11 @@ def _load_cases(build_dir: Path, saves: Sequence[Path]) -> tuple[Path, list[save
         message = "two saves have the same file name"
         raise SystemExit(message)
     guest = (output / GUEST).read_bytes()
-    cases = [case for save in saves for case in saveload.cases(save.name, save.read_bytes(), guest)]
+    cases = [
+        case
+        for save in saves
+        for case in saveload.cases(save.name, save.read_bytes(), guest, tiles)
+    ]
     return output, cases
 
 
@@ -110,27 +119,28 @@ def _write_cases(directory: Path, cases: Sequence[saveload.Case]) -> list[Path]:
     return paths
 
 
-def load_host(saves: Sequence[Path], build_dir: Path) -> None:
+def load_host(saves: Sequence[Path], tiles: Tiles, build_dir: Path) -> None:
     """Load each save, its first half and a changed turn with the lifted path and the oracle."""
-    output, cases = _load_cases(build_dir, saves)
+    output, cases = _load_cases(build_dir, saves, tiles)
     runner = build.build_load_runner(output / LOAD_LIFTED, build_dir / "host" / "load")
     with tempfile.TemporaryDirectory(dir=build_dir) as staging:
         _write_cases(Path(staging), cases)
 
-        def execute(guest: str, save: str) -> tuple[str, int]:
+        def execute(arguments: str, save: str) -> tuple[str, int]:
+            guest, *coordinates = arguments.split()
             with (Path(staging) / save).open("rb") as data:
                 result = subprocess.run(  # noqa: S603
-                    [runner, output / guest], stdin=data, capture_output=True, check=False,
-                    cwd=staging,
+                    [runner, output / guest, *coordinates], stdin=data, capture_output=True,
+                    check=False, cwd=staging,
                 )  # fmt: skip
             return (result.stdout + result.stderr).decode(), result.returncode
 
-        saveload.check_all(cases, GUEST, execute, print)
+        saveload.check_all(cases, GUEST, tiles, execute, print)
 
 
-def load_android(serial: str, saves: Sequence[Path], build_dir: Path) -> None:
+def load_android(serial: str, saves: Sequence[Path], tiles: Tiles, build_dir: Path) -> None:
     """Run the load-host comparison on an Android ARM64 device."""
-    output, cases = _load_cases(build_dir, saves)
+    output, cases = _load_cases(build_dir, saves, tiles)
     device = android.Device(serial)
     runner = build.build_android_runner(
         output / LOAD_LIFTED, build_dir / "android" / "load", build.LOAD_SOURCE
@@ -139,7 +149,7 @@ def load_android(serial: str, saves: Sequence[Path], build_dir: Path) -> None:
     with tempfile.TemporaryDirectory(dir=build_dir) as staging:
         files = [runner, output / GUEST, *_write_cases(Path(staging), cases)]
         with device.staged(files, executable="load") as execute:
-            saveload.check_all(cases, GUEST, execute, print)
+            saveload.check_all(cases, GUEST, tiles, execute, print)
 
 
 def main() -> None:
@@ -157,6 +167,16 @@ def main() -> None:
     load_parser.add_argument("--save", type=Path, nargs="+", required=True, help="a .SAV file")
     load_android_parser = commands.add_parser("load-android", help="load saves on a device")
     load_android_parser.add_argument("--serial", required=True, help="adb serial of the device")
+    for tile_parser in (load_parser, load_android_parser):
+        tile_parser.add_argument(
+            "--tile",
+            type=int,
+            nargs=2,
+            action="append",
+            default=[],
+            metavar=("X", "Y"),
+            help="a tile for the original is_known and veh_at; repeatable",
+        )
     load_android_parser.add_argument(
         "--save", type=Path, nargs="+", required=True, help="a .SAV file"
     )
@@ -173,9 +193,11 @@ def main() -> None:
             case "compare-android":
                 compare_android(arguments.serial, build_dir)
             case "load-host":
-                load_host(arguments.save, build_dir)
+                load_host(arguments.save, [tuple(t) for t in arguments.tile], build_dir)
             case "load-android":
-                load_android(arguments.serial, arguments.save, build_dir)
+                load_android(
+                    arguments.serial, arguments.save, [tuple(t) for t in arguments.tile], build_dir
+                )
             case _:
                 parser.error(f"unknown command {arguments.command}")
     except (
