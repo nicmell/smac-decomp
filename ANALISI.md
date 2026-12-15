@@ -240,3 +240,7 @@ Due nuovi test falliscono se si reintroduce il difetto: basi e unità di un’al
 I valori coincidono con quelli attesi dalla traccia x86 indipendente in `.mac/research-save/FINDINGS.md`: Alpha Prime a (32,20), Scout Patrol (prototipo 2) con ID 6 sulla stessa casella, 4 basi e 12 unità nel 2101, 5 basi e 11 unità nel 2102. La quinta base del 2102 non appartiene alla fazione attiva. Il gate è passato con 12 test. Su macOS, i rapporti di oracolo e programma coincidono per entrambi i salvataggi e per i loro controlli. Su Android, l’AVD Pixel 8a avviato read-only sulla porta 5580 e poi spento ha dato rapporti identici per il riferimento 2101 e i suoi due controlli. La directory remota è stata rimossa.
 
 Misure con /usr/bin/time -l, 1 job ciascuna: `load-host` 1,38 s e 94.420.992 byte di RSS massimo; `load-android` su un salvataggio 2,79 s e 91.324.416 byte; emulatore 22,64 s e 2.271.985.664 byte.
+
+Conferma finale su Android anche per il 2102: AVD Pixel 8a, turno 2, anno 2102, mappa 48 × 48, base 0 e unità 6 (prototipo 2) a (32,20), su 5 basi e 11 unità totali. Le copie troncata e con turno modificato producono gli stessi rapporti del codice x86. Un job, 1,71 s, RSS massimo 95.338.496 byte.
+
+Punto di ripresa: tradurre la verifica della visibilità a 0x00579840 e la ricerca dell’unità sulla casella a 0x005BFE90. L’oracolo del 2101 dà 21 caselle conosciute, unità 6 a (32,20) e −1 a (31,19). Questi tre valori consentono di verificare la selezione prima di collegarla al tocco sulla mappa Android.
