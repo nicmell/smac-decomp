@@ -1,0 +1,61 @@
+# Confronto delle routine tradotte di Alien Crossfire
+
+Gli strumenti di questo repository traducono in C due routine di `terranx.exe` e le confrontano con il codice x86 originale. Il contesto e il diario delle prove sono in [ANALISI.md](ANALISI.md).
+
+Il repository non contiene file del gioco. Ogni comando legge l’eseguibile da un percorso esterno e scrive i prodotti in `build/`, una directory ignorata da Git.
+
+## Requisiti
+
+- [uv](https://docs.astral.sh/uv/) 0.11 o successivo. uv installa Python 3.12 e le dipendenze fissate in `uv.lock`.
+- Un compilatore C per la macchina locale, preso da `CC` o da `cc`.
+- Una copia di `terranx.exe` con SHA-256 `573fd44cf18392da7cd048e2d8c24a8e130034364f374647e34e79a6c621d6f4`.
+- Per Android: NDK 27.2.12479018 e adb. Il programma cerca l’NDK in `ANDROID_NDK_ROOT`, poi in `ANDROID_HOME/ndk/27.2.12479018` e nelle directory predefinite dell’SDK. Cerca adb in `ADB`, nel `PATH` e in `ANDROID_HOME/platform-tools`.
+
+## Comandi
+
+Eseguire i comandi dalla directory del clone.
+
+```sh
+uv sync
+uv run smac setup
+uv run smac generate --exe "/percorso/di/terranx.exe"
+uv run smac compare-host
+uv run smac compare-android --serial emulator-5554
+```
+
+- `setup` attiva l’hook di pre-commit in `.githooks/` e scarica pcrecomp.
+- `generate` verifica SHA-256 e tabella delle sezioni del PE, traduce le routine e registra i risultati originali con Unicorn. Scrive `build/gen/lifted.c`, `build/gen/recomp_types.h` e un CSV per prova.
+- `compare-host` compila il programma di confronto per la macchina locale e lo esegue su entrambi i CSV.
+- `compare-android` compila lo stesso programma per Android ARM64 e lo esegue sul dispositivo indicato da `--serial`. Il dispositivo deve riportare l’ABI `arm64-v8a`. I file vanno in una directory temporanea sotto `/data/local/tmp`, rimossa al termine.
+
+Entrambi i confronti si concludono con un controllo negativo. Il programma riceve una copia del CSV della mappa in cui il caso di bordo (0, 0)–(62, 0) su mappa circolare larga 64 ha un risultato atteso errato. Il comando fallisce se il programma non segnala esattamente quella discordanza.
+
+Ogni comando esce con codice 1 e un messaggio `error:` quando una verifica fallisce.
+
+## Le prove
+
+| Prova | Routine | Casi |
+| --- | --- | ---: |
+| `vector-dist` | 0x004F8090–0x004F80CB, con `abs` a 0x00644F3A–0x00644F45 | 16.641 |
+| `map-distance` | 0x005A5910–0x005A5987, con `abs` | 46.080 |
+
+Gli intervalli escludono l’estremo finale. La griglia di `vector-dist` copre dx e dy da −64 a +64. La griglia di `map-distance` copre le larghezze 32, 64 e 80, le mappe piatte e circolari, tutte le coppie di ascisse e due ordinate di destinazione per ascissa. Il generatore controlla lo SHA-256 di ogni CSV: un cambiamento dell’oracolo o della griglia interrompe il comando.
+
+Per ogni caso il programma di confronto verifica il valore di EAX, la posizione di ESP al ritorno e la conservazione di EBX, EBP, ESI ed EDI.
+
+## Controlli
+
+`uv run smac-gate` esegue tutti i controlli senza rete: lock delle dipendenze, ruff, mypy, clang-format, avvisi di clang con `-Weverything` sul C scritto a mano e i test di regressione. L’hook di pre-commit esegue lo stesso comando.
+
+La configurazione di ruff, mypy e clang-format è in `pyproject.toml` e `.clang-format`. `uv lock` accetta solo distribuzioni pubblicate da almeno sette giorni (`exclude-newer` in `pyproject.toml`).
+
+## Dipendenze
+
+| Dipendenza | Versione | Licenza |
+| --- | --- | --- |
+| [pcrecomp](https://github.com/sp00nznet/pcrecomp) | commit `904ac31`, archivio verificato con SHA-256 | MIT |
+| capstone | 5.0.6 | BSD-3-Clause |
+| unicorn | 2.1.4 | GPL-2.0 |
+| ruff, mypy, pytest | fissate in `uv.lock` | MIT |
+
+GitHub genera l’archivio di pcrecomp al momento della richiesta. Se GitHub cambia la compressione, lo SHA-256 cambia e `setup` o `generate` falliscono anche con il commit corretto.

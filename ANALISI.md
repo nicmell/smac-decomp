@@ -94,3 +94,12 @@ Esempio osservato per le caselle (0, 0) e (62, 0) su una mappa larga 64: la funz
 Prova ripetibile sul Mac con gli artefatti locali in `.mac/map-distance/`. Copiare `compare` e `x86.csv` in una directory temporanea dell’AVD ARM64 ed eseguire `chmod 700 compare && ./compare < x86.csv`. SHA-256 del CSV: `27199be688d66fdc6756bea9bd6e8bd93ca408a164e9fc439a4327bba294bb50`. Compilazione del confronto Android con il C tradotto: 1 job, 0,30 s, RSS massimo 43.941.888 byte. Il compilatore ha segnalato la perdita del qualificatore volatile nella copia dei cinque argomenti sullo stack del banco di prova. Emulatore: 1 istanza da 2.048 MiB guest, 15,55 s, RSS massimo 2.722.512.896 byte.
 
 Il prossimo traguardo è un salvataggio di riferimento di Alien Crossfire: avviare una partita nel prefisso Wine locale, avanzare un turno e verificare il caricamento a freddo. I due confronti Android usano dati sintetici e restano indipendenti dall’avvio del gioco completo.
+
+## Piano per la prima feature — riprodurre le prove da un clone pulito
+
+Il clone contiene il diario. Per ricreare i 62.721 confronti oggi servono anche file preparati sul primo Mac. La prima feature deve generare tutto a partire da un percorso a terranx.exe, dalle dipendenze fissate e dal toolchain. Il riferimento è tools/lift_sims2.py di pc_decomp_ts2 per l’identificazione del PE e la traduzione delle funzioni.
+
+1. Preparare il comando dei controlli e un comando di generazione. Verificare SHA-256 prima della generazione, risolvere gli indirizzi attraverso le sezioni PE e usare la revisione già provata di pcrecomp. Scrivere i prodotti in una directory ignorata da Git.
+2. Generare in locale il riferimento x86 con Unicorn. Compilare il C tradotto e un piccolo programma di confronto per il Mac ARM64 e per Android. Eseguire quest’ultimo via adb su un emulatore esplicitamente selezionato.
+3. Scrivere prima i test per tre difetti: una revisione diversa accettata agli indirizzi della revisione nota; un risultato ARM64 errato al bordo della mappa accettato come valido; una prova interrotta prima dell’ultimo caso registrata come completa. Verificare i percorsi pubblici dei comandi.
+4. Collaudare da un checkout separato, con il solo percorso esterno all’EXE e senza usare CSV, librerie o runner già pronti. Accettazione: 16.641 e 46.080 corrispondenze, fallimento osservabile sul controllo negativo, output generato fuori dal commit. Registrare i comandi e le misure.

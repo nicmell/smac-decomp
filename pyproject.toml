@@ -1,0 +1,61 @@
+[project]
+name = "smac-port"
+version = "0.1.0"
+description = "Reproducible comparison of lifted Alien Crossfire routines against the original x86 code"
+requires-python = "==3.12.*"
+dependencies = ["capstone==5.0.6", "unicorn==2.1.4"]
+
+[project.scripts]
+smac = "smac_port.cli:main"
+smac-gate = "smac_port.gate:main"
+
+[dependency-groups]
+dev = ["mypy", "pytest", "ruff"]
+
+[build-system]
+requires = ["uv_build>=0.11,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv]
+exclude-newer = "7 days"
+required-version = ">=0.11"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+    # The formatter owns these: ruff documents both as conflicts with `ruff format`.
+    "COM812",
+    "ISC001",
+    # Pairs that exclude each other: D211 and D212 are the chosen members.
+    "D203",
+    "D213",
+    # The repository carries no license, so a per-file notice would claim terms it does not state.
+    "CPY001",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Command-line programs print, and run the tools they orchestrate by name.
+"src/smac_port/cli.py" = ["T201"]
+"src/smac_port/gate.py" = ["T201", "S607"]
+"src/smac_port/{build,android}.py" = ["S607"]
+# Tests assert, use literal expected values, and run the programs they build.
+"tests/**" = ["S101", "PLR2004", "S603", "D100", "D103"]
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+files = ["src", "tests"]
+
+[[tool.mypy.overrides]]
+# capstone ships no type information; unicorn ships partial annotations that leave Uc untyped.
+module = ["capstone", "capstone.*", "unicorn", "unicorn.*"]
+ignore_missing_imports = true
+follow_imports = "skip"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
