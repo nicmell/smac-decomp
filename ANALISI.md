@@ -127,3 +127,26 @@ Misure con /usr/bin/time -l, 1 job ciascuna.
 | `smac-gate` | 0,32 s | 49.610.752 byte |
 
 Il primo `smac generate` in un clone scarica anche l’archivio di pcrecomp: 3,6 s complessivi su questa rete. GitHub genera l’archivio al momento della richiesta. Un cambio di compressione cambierebbe lo SHA-256 e fermerebbe `setup` e `generate` anche con il commit corretto.
+
+## 15 dicembre 2026 — recupero della partita Wine
+
+L’avvio della partita di prova ha scritto `Alpha Centauri Autosave 1.SAV` alle 12:46:09 locali. Il log della sessione segnala una lettura non gestita a 0x00004ECD con istruzione a 0x7BF21139. Il file appena scritto misura 196.958 byte e differisce dallo slot omonimo presente nell’installazione iniziale.
+
+Copia di riferimento fuori dalla rotazione in `.mac/reference-saves/2026-12-15-124609.SAV`, SHA-256 `ba6cc2c13c9712199ab85c5cf0a867545a4afc3df8355269f4b395cc2f9bedd8`. Per ricaricarla, nel menu di Alien Crossfire scegliere Load Game e `Reference-124609.SAV`, copia collocata in `.mac/game/saves/`. In un nuovo processo Wine il gioco ha identificato la fazione Consciousness, difficoltà Citizen, anno 2101. Dopo la conferma ha mostrato la mappa, Alpha Prime e lo Scout Patrol. Cattura in `.mac/reference-saves/load.png`. È verificato il caricamento a freddo della partita iniziale. Il passaggio all’anno 2102 resta da verificare.
+
+## 15 dicembre 2026 — autosalvataggio dopo «Concludi turno»
+
+Alle 17:05:54 lo slot automatico 1 ha ricevuto un file di 197.222 byte. Lo slot 2 coincide byte per byte con il riferimento del 2101. La copia del nuovo file conservata fuori dalla rotazione è `.mac/reference-saves/2026-12-15-170554.SAV`, SHA-256 `ff7aec885d11322c50b667dcf24f7c37d4baef02b4858e0b6149d9afd53ab8b2`.
+
+In un nuovo processo, Load Game ha identificato difficoltà Citizen, Consciousness e Mission Year 2102. Cattura in `.mac/reference-saves/mission-after-turn.png`. Dopo la conferma il gioco si è chiuso. Seconda prova dalla cartella saves con la copia Reference-170554.SAV, dopo aver azzerato la voce Latest Save nella configurazione di lavoro per aprire il selettore in quella directory. Il log `.mac/reference-load-170554-retry.log` mostra la stessa eccezione di accesso all’indirizzo istruzione 0x7BF21139 vista in `.mac/reference-load.log` durante «Concludi turno». Il gioco legge i metadati del nuovo anno. Il caricamento fino alla mappa e la causa dell’errore restano da verificare. Entrambe le copie di riferimento hanno mantenuto le impronte registrate.
+
+## Priorità del port dopo il recupero dei due turni
+
+Il crash è riproducibile sotto Wine; manca un confronto su Windows con lo stesso eseguibile e lo stesso salvataggio per attribuirne la causa. Sospendere la diagnosi finché il port può proseguire con i dati già raccolti. Il 2101 è il riferimento per la mappa. Per il 2102 sono confermati l’anno e la fazione nella schermata di caricamento.
+
+I due SAV restano nella directory locale ignorata `.mac/reference-saves/`. Entrambi contengono parte del percorso di lavoro in UTF-16. Il repository pubblico conserva le impronte e le osservazioni delle prove; un altro collaboratore potrà usare i propri salvataggi come input esterni.
+
+1. Individuare in IDA la routine con cui terranx.exe legge i metadati mostrati da Load Game. Seguire solo le chiamate che servono fino alla restituzione dell’anno e della fazione.
+2. Tradurre quel percorso con il generatore esistente e fornirgli i byte di un SAV esterno. Collaudare dal terminale prima su macOS ARM64, poi sull’emulatore Android. Risultato atteso: Consciousness in entrambi i file, anno 2101 nel primo e 2102 nel secondo.
+3. Estendere il caricamento al 2101 fino a riprodurre lo stato osservato sulla mappa, inclusi Alpha Prime e lo Scout Patrol. Identificare lungo questo percorso gli accessi a file e memoria che il runtime deve supportare.
+4. Primo traguardo interattivo su Android: aprire il 2101, disegnare la mappa e selezionare un’unità con il tocco. Affrontare poi l’avanzamento di turno. Se emerge la stessa anomalia nel codice tradotto, confrontare con l’originale su Windows prima di assumerne il comportamento come riferimento.
