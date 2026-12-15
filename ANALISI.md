@@ -225,3 +225,18 @@ La traccia di lettura sui due file di riferimento restituisce una mappa con limi
 Verifica da un clone GitHub del branch del caricatore, privo dei prodotti locali: la generazione dall’EXE esterno e i sei confronti su macOS sono riusciti (1 job, confronto 1,52 s, RSS massimo 94.502.912 byte).
 
 Sul file storico dei Gaians, il programma ARM64 e l’oracolo x86 hanno prodotto rapporti identici: turno 126, anno 2226. Tracciando anche la copia dalla memoria temporanea alla variabile del turno, i quattro byte provengono dall’offset 0x50 di quel file. Cambiando in memoria solo il turno a 127 si ottiene l’anno 2227 in entrambi i programmi. Il limite del comando load-host per il file storico riguarda la preparazione del controllo negativo; la prova diretta del caricatore è riuscita. L’offset è una misura su quel file.
+
+## 15 dicembre 2026 — mappa, basi e unità dopo il caricamento
+
+Dopo un caricamento riuscito, l’oracolo x86 e il programma ARM64 stampano tre righe in più, lette dalla memoria ospite caricata. La prima riga dà i limiti della mappa (0x00949870 e 0x00949874). Le altre due danno, per la fazione attiva, le basi e le unità con indice e casella; per le unità anche il prototipo. Indirizzi, dimensioni dei record e limiti degli array vengono da OpenSMACX: `Bases[512]` da 308 byte a 0x0097D040 con il contatore a 0x009A64CC, `Vehs[2049]` da 52 byte a 0x00952828 con il contatore a 0x009A64C8. L’array delle unità termina a 0x0096C85C, dove inizia la variabile successiva già usata nel percorso di caricamento. Un contatore fuori dall’array produce una riga «invalid» senza letture oltre il limite. Un caricamento non riuscito, come la prima metà del file, non stampa il riepilogo. `load-host` e `load-android` mostrano queste righe sotto ogni caso.
+
+Due nuovi test falliscono se si reintroduce il difetto: basi e unità di un’altra fazione incluse, contatore oltre il limite dell’array accettato.
+
+| File | Mappa | Basi proprie | Unità proprie |
+| --- | --- | --- | --- |
+| 2026-12-15-124609.SAV | 48x48 | 1 su 4: indice 0 a (32,20) | 1 su 12: indice 6 a (32,20), prototipo 2 |
+| 2026-12-15-170554.SAV | 48x48 | 1 su 5: indice 0 a (32,20) | 1 su 11: indice 6 a (32,20), prototipo 2 |
+
+I valori coincidono con quelli attesi dalla traccia x86 indipendente in `.mac/research-save/FINDINGS.md`: Alpha Prime a (32,20), Scout Patrol (prototipo 2) con ID 6 sulla stessa casella, 4 basi e 12 unità nel 2101, 5 basi e 11 unità nel 2102. La quinta base del 2102 non appartiene alla fazione attiva. Il gate è passato con 12 test. Su macOS, i rapporti di oracolo e programma coincidono per entrambi i salvataggi e per i loro controlli. Su Android, l’AVD Pixel 8a avviato read-only sulla porta 5580 e poi spento ha dato rapporti identici per il riferimento 2101 e i suoi due controlli. La directory remota è stata rimossa.
+
+Misure con /usr/bin/time -l, 1 job ciascuna: `load-host` 1,38 s e 94.420.992 byte di RSS massimo; `load-android` su un salvataggio 2,79 s e 91.324.416 byte; emulatore 22,64 s e 2.271.985.664 byte.
