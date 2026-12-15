@@ -244,3 +244,7 @@ Misure con /usr/bin/time -l, 1 job ciascuna: `load-host` 1,38 s e 94.420.992 byt
 Conferma finale su Android anche per il 2102: AVD Pixel 8a, turno 2, anno 2102, mappa 48 × 48, base 0 e unità 6 (prototipo 2) a (32,20), su 5 basi e 11 unità totali. Le copie troncata e con turno modificato producono gli stessi rapporti del codice x86. Un job, 1,71 s, RSS massimo 95.338.496 byte.
 
 Punto di ripresa: tradurre la verifica della visibilità a 0x00579840 e la ricerca dell’unità sulla casella a 0x005BFE90. L’oracolo del 2101 dà 21 caselle conosciute, unità 6 a (32,20) e −1 a (31,19). Questi tre valori consentono di verificare la selezione prima di collegarla al tocco sulla mappa Android.
+
+## 15 dicembre 2026 — riferimento x86 per la selezione delle caselle
+
+Una scansione indipendente con le routine originali sui due salvataggi trova 21 caselle conosciute su 1.152 in entrambi i turni. Le caselle occupate da almeno un’unità sono 10 nel 2101 e 11 nel 2102. A (32,20) la ricerca restituisce l’unità 6; a (31,19) restituisce −1. A (3,5) restituisce l’unità 0 anche se la casella è sconosciuta alla fazione attiva: per la futura interfaccia occorre verificare la visibilità prima di mostrare l’unità. I dump locali `.mac/selection-validation/*.original.json` conservano le coordinate, gli ID e l’impronta del rispettivo SAV.
