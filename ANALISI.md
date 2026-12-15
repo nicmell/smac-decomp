@@ -150,3 +150,74 @@ I due SAV restano nella directory locale ignorata `.mac/reference-saves/`. Entra
 2. Tradurre quel percorso con il generatore esistente e fornirgli i byte di un SAV esterno. Collaudare dal terminale prima su macOS ARM64, poi sull’emulatore Android. Risultato atteso: Consciousness in entrambi i file, anno 2101 nel primo e 2102 nel secondo.
 3. Estendere il caricamento al 2101 fino a riprodurre lo stato osservato sulla mappa, inclusi Alpha Prime e lo Scout Patrol. Identificare lungo questo percorso gli accessi a file e memoria che il runtime deve supportare.
 4. Primo traguardo interattivo su Android: aprire il 2101, disegnare la mappa e selezionare un’unità con il tocco. Affrontare poi l’avanzamento di turno. Se emerge la stessa anomalia nel codice tradotto, confrontare con l’originale su Windows prima di assumerne il comportamento come riferimento.
+
+## 15 dicembre 2026 — metadati dei due SAV letti dal percorso tradotto
+
+Il passo 2 del piano è implementato per i metadati della finestra Load Game. Il codice originale del gioco decodifica i due SAV esterni sul Mac ARM64 e sull’emulatore Android ARM64. Il rapporto coincide byte per byte con quello del codice x86 eseguito da Unicorn. È tradotta solo la lettura: la preparazione della partita dopo il caricamento resta fuori dalla prova.
+
+### Percorso individuato
+
+In IDA, in sola lettura, la finestra Load Game (0x005AAAB0) chiama `load_daemon` (0x005A9760), indirizzo confermato da OpenSMACX. `load_daemon` apre il file con 0x00634BB0 e legge la stringa `TERRAN` con 0x0057D1F0. Poi legge la versione, che deve valere almeno 86, e chiama il serializzatore 0x005A6AC0 in modalità lettura. Il serializzatore legge con `fread` un blocco di 0x398 byte a 0x009A6490. Nel blocco ci sono il turno (0x009A64D4), l’anno della missione (0x009A64D8) e la difficoltà (0x009A64C4). Dal file arrivano anche l’indice del giocatore (0x00939284), le otto voci dei giocatori a 0x00946A50 e l’anno iniziale (0x0094B4D0). La finestra compone l’anno con 0x005C89B0, cioè turno più anno iniziale. Gli offset del file non sono stati dedotti dai due SAV. L’oracolo registra ogni `fread` e il controllo controfattuale ricava da questa traccia la posizione del turno.
+
+### Confine della traduzione
+
+Sono tradotte con pcrecomp 904ac31 28 routine: `load_daemon`, le 25 routine della sua chiusura che il caricamento raggiunge, `abs` e 0x005C89B0. L’elenco con gli intervalli è `LOAD_LIFTED` in `src/smac_port/saveload.py`. Il C generato misura 495.845 byte. 0x005D4680 termina con una chiamata a `exit`; il generatore ora accetta questo caso con `noreturn_tail`. Il file generato dichiara tutte le routine che definisce o chiama, perché `load_daemon` precede le routine che chiama.
+
+Sedici funzioni sono adattatori con lo stesso contratto nell’oracolo Python e in `runner/load.c`. Quindici appartengono alla libreria C: `fgetc`, `fread`, `fclose`, `strcmp`, `strstr`, `remove`, `memcpy`, `memset`, `strcpy`, `strcat`, `strlen`, `malloc`, `free`, `realloc` e `itoa`. La sedicesima è l’apertura dei file del gioco, 0x00634BB0, che cerca il file nelle directory di installazione con FindFirstFileA. L’adattatore restituisce sempre il SAV passato al programma. `remove`, chiamata dal gioco per i salvataggi iron man, non cancella mai un file e viene conteggiata nel rapporto. Sei chiamate fermano la prova con codice 3: ridisegno di una finestra, seme di un salvataggio iron man, visualizzazione dopo il caricamento, configurazione di più giocatori umani, `fwrite` ed `exit`. Una chiamata indiretta non risolta ferma anch’essa la prova. Nelle due partite nessuna di queste chiamate è stata raggiunta.
+
+La memoria ospite parte dalle sezioni di terranx.exe, con due dati dichiarati che il gioco prepara all’avvio e che l’immagine a freddo non contiene. Il primo è una tabella di etichette vuote, perché il caricamento legge un’etichetta per il nome del file della mappa. Il secondo è un oggetto azzerato per ciascuna delle otto finestre della mappa: il caricamento legge il loro flag di ridisegno senza controllo del puntatore nullo e riempie sei campi dal file. Il percorso ospite è `external.SAV`: un percorso che contiene `multi` attiverebbe il ramo multigiocatore, con una chiamata a un oggetto dell’interfaccia.
+
+### Risultati
+
+`uv run smac load-host --save .mac/reference-saves/*.SAV` e `uv run smac load-android --serial emulator-5580 --save .mac/reference-saves/*.SAV` hanno dato lo stesso esito. Ogni rapporto del programma ARM64 coincide con quello dell’oracolo, comprese le impronte della memoria ospite e dello heap.
+
+| File | Stato | Turno | Anno iniziale | Mission Year | Anno della finestra | Byte letti |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 2026-12-15-124609.SAV | 0 | 1 | 2100 | 2101 | 2101 | 196.954 di 196.958 |
+| prima metà | 4 | 1 | 0 | 2101 | 1 | 98.479 di 98.479 |
+| turno +100 | 0 | 101 | 2100 | 2101 | 2201 | 196.954 di 196.958 |
+| 2026-12-15-170554.SAV | 0 | 2 | 2100 | 2102 | 2102 | 197.218 di 197.222 |
+| prima metà | 4 | 2 | 0 | 2102 | 2 | 98.611 di 98.611 |
+| turno +100 | 0 | 102 | 2100 | 2102 | 2202 | 197.218 di 197.222 |
+
+In entrambi i file il giocatore ha indice 1, la difficoltà vale 0 e il nome della fazione è Consciousness. Il risultato atteso dal piano è confermato: Consciousness, 2101 nel primo file e 2102 nel secondo. Il codice 4 è l’errore di lettura che la finestra Load Game distingue da 1, 2, 3 e 5. I quattro byte non letti sono il valore di `timeGetTime` che il salvataggio scrive in coda e che il caricamento usa solo per le partite iron man. In entrambi i file il turno si trova all’offset 0x36C, nel blocco di 0x398 byte letto dall’offset 0x328. La copia con il turno modificato cambia il turno e l’anno della finestra, ma non il Mission Year, che il file conserva in un campo separato. Il nome della difficoltà, Citizen nella prova sotto Wine, viene dalle etichette di alphax.txt e qui non è riprodotto.
+
+### Controlli
+
+Ogni test nuovo fallisce quando si reintroduce il suo difetto:
+
+- `fread` che restituisce il numero di elementi richiesto oltre la fine del file;
+- `remove` che cancella un file con il nome del percorso ospite nella directory di lavoro;
+- una chiamata indiretta non risolta o una chiamata a `fwrite` che non fermano la prova;
+- una memoria ospite troppo corta accettata;
+- un controfattuale che modifica una lettura precedente del turno, o una lettura che copre solo parte del campo.
+
+Due mutazioni del C generato, provate su una copia sotto `build/`, sono state respinte. Un `+1` nella somma di 0x005C89B0 cambia solo la riga dell’anno della finestra. Un bit invertito in una scrittura del serializzatore a 0x00945D7C cambia l’impronta della memoria. `compare-host` e `compare-android` hanno dato ancora 16.641 e 46.080 corrispondenze e il rifiuto del controllo negativo.
+
+L’AVD Pixel 8a è stato avviato senza finestra, read-only, senza snapshot, sulla porta 5580, con 2.048 MiB guest, e spento al termine. Le directory remote sotto `/data/local/tmp` sono state rimosse. Non sono state cambiate configurazioni di Wine e il gioco non è stato eseguito.
+
+Misure con /usr/bin/time -l, 1 job ciascuna.
+
+| Esecuzione | Tempo reale | RSS massimo |
+| --- | ---: | ---: |
+| `smac generate` con pcrecomp già scaricato | 0,79 s | 82.067.456 byte |
+| Compilazione del solo `load_lifted.c` per macOS, `-O2` | 0,78 s | 94.420.992 byte |
+| `smac load-host`, oracolo e compilazione inclusi | 1,49 s | 95.289.344 byte |
+| `smac load-android`, oracolo, NDK e adb inclusi | 6,29 s | 93.323.264 byte |
+| Emulatore, avvio, prove e spegnimento | 33,56 s | 3.503.620.096 byte |
+| `smac-gate` | 0,80 s | 60.702.720 byte |
+
+### Confini rimasti
+
+- Il ramo dei salvataggi compressi (0x005A67B0 e 0x005A66E0) è tradotto ma non eseguito: entrambi i file hanno il formato 12 senza compressione.
+- Le liste del gioco sono vuote all’avvio a freddo, quindi i distruttori chiamati in modo indiretto dal serializzatore non sono eseguiti.
+- Restano fuori i rami iron man, multigiocatore e di errore con finestra di messaggio, e le routine dopo `load_daemon` che preparano mappa e interfaccia.
+- Il passo 3 del piano parte da questo stato: l’impronta della memoria dopo il caricamento è il riferimento da estendere verso la mappa del 2101.
+
+### Ripresa e confronto con un salvataggio precedente
+
+Nuova esecuzione su macOS dei due riferimenti, comprese le copie troncate e quelle con il turno modificato: sei rapporti coincidenti con l’oracolo. Controlli del repository: 10 test superati. Con un job, load-host ha richiesto 1,52 s e 94.683.136 byte di RSS massimo; il gate 1,32 s e 60.571.648 byte.
+
+Un terzo autosalvataggio già presente nell’installazione ha una disposizione interna precedente. La traccia x86 indipendente legge Gaians, anno 2226. Il controllo che individua nel file i byte del turno si arresta con «no read of the save reached the turn»: in questa revisione il lettore carica il blocco nello stack prima di copiarlo nello stato globale. Verificare anche questo percorso prima di estendere il confronto ai vecchi file.
+
+La traccia di lettura sui due file di riferimento restituisce una mappa con limiti 48 × 48 e 1.152 caselle. La routine originale di visibilità conta 21 caselle conosciute dalla fazione 1. La ricerca dell’unità a (32,20) restituisce l’ID 6, prototipo 2 (Scout Patrol), sulla stessa casella di Alpha Prime. A (31,19) restituisce −1. Nel 2102 appare una quinta base a (8,30), Port Svensgaard. Questi risultati x86 costituiscono i valori attesi per la prossima verifica ARM64.
