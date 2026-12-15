@@ -84,3 +84,13 @@ Per ripetere sullo stesso Mac, avviare un AVD ARM64, copiare `.mac/android-run/c
 ### Prossimo confronto con lo stato della mappa
 
 Nel PE locale l’intervallo 0x005A5910–0x005A5987 (fine esclusa) contiene la variante di vector_dist che riceve le coordinate di due caselle. Il binario incorpora il calcolo della distanza orizzontale e legge il bit 0 a 0x0094988C, la soglia a 0x0068FAF0 e la larghezza a 0x00949870. Gli indirizzi corrispondono alle variabili MapIsFlat, MapLongitude e MapLongitudeBounds di OpenSMACX. Il ramo che attraversa il bordo scatta se il bit è zero e la distanza orizzontale supera la soglia. Confrontare mappe piatte e circolari, includendo il caso esattamente sulla soglia e il primo oltre. Per collegare la prova a una partita reale occorrono ancora un salvataggio e lo stato osservato nel gioco.
+
+## 15 dicembre 2026 — distanza fra caselle su Android
+
+Tradotta anche la routine a quattro coordinate. La prova copre 46.080 casi con tre larghezze (32, 64 e 80), entrambe le forme di mappa, tutte le coppie di ascisse valide e due ordinate di destinazione con la parità della griglia di Alien Crossfire. La routine x86 e la versione tradotta su Android hanno ricevuto gli stessi valori delle tre variabili globali. Tutti i risultati coincidono. Su Android anche ESP e i quattro registri preservati hanno avuto i valori attesi al ritorno.
+
+Esempio osservato per le caselle (0, 0) e (62, 0) su una mappa larga 64: la funzione restituisce 1 sulla mappa circolare e 46 su quella piatta. Il caso esercita il cambio di ramo al bordo con identiche coordinate di ingresso.
+
+Prova ripetibile sul Mac con gli artefatti locali in `.mac/map-distance/`. Copiare `compare` e `x86.csv` in una directory temporanea dell’AVD ARM64 ed eseguire `chmod 700 compare && ./compare < x86.csv`. SHA-256 del CSV: `27199be688d66fdc6756bea9bd6e8bd93ca408a164e9fc439a4327bba294bb50`. Compilazione del confronto Android con il C tradotto: 1 job, 0,30 s, RSS massimo 43.941.888 byte. Il compilatore ha segnalato la perdita del qualificatore volatile nella copia dei cinque argomenti sullo stack del banco di prova. Emulatore: 1 istanza da 2.048 MiB guest, 15,55 s, RSS massimo 2.722.512.896 byte.
+
+Il prossimo traguardo è un salvataggio di riferimento di Alien Crossfire: avviare una partita nel prefisso Wine locale, avanzare un turno e verificare il caricamento a freddo. I due confronti Android usano dati sintetici e restano indipendenti dall’avvio del gioco completo.
