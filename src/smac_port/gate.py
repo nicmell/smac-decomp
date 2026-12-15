@@ -7,8 +7,8 @@ import sys
 
 from smac_port.build import REPOSITORY
 
-C_SOURCES = ("runner/compare.c",)
-C_FILES = (*C_SOURCES, "runner/guest.h")
+C_SOURCES = ("runner/compare.c", "runner/load.c")
+C_FILES = (*C_SOURCES, "runner/guest.h", "runner/load.h")
 # -Wpadded reports struct layout, not a defect. -Wdeclaration-after-statement asks for C89.
 # -Wpoison-system-directories reports /usr/local/include, a default path of Apple clang.
 C_WARNINGS = (

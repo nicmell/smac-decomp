@@ -1,7 +1,13 @@
 import subprocess
 from pathlib import Path
 
-from smac_port import build, report
+import pytest
+
+from smac_port import build, report, saveload
+from smac_port.pe import IMAGE_BASE
+
+USAGE = 2
+FATAL = 3
 
 # Returns the flat-map distance whatever the map shape: the wrap branch is lost.
 LIFTED_WITHOUT_WRAP = """
@@ -34,3 +40,113 @@ def test_wrong_result_at_map_edge_fails_comparison(tmp_path: Path) -> None:
     assert wrapping.complete
     assert not wrapping.passed
     assert flat.passed
+
+
+# Fake lifted load path: load_daemon(path, 0) is replaced by a routine that calls
+# the runner adapters through the guest stack, as the lifted code does.
+FAKE_LOAD = """
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+typedef void (*recomp_func_t)(void);
+extern uint32_t g_eax, g_esp;
+extern ptrdiff_t g_mem_base;
+recomp_func_t recomp_lookup(uint32_t va);
+void sub_00634BB0(void);
+void sub_00646178(void);
+void sub_00645598(void);
+void sub_00646950(void);
+void sub_0064603F(void);
+static uint32_t *at(uint32_t address) {
+  return (uint32_t *)(g_mem_base + (ptrdiff_t)address);
+}
+static uint32_t call(void (*function)(void), uint32_t a, uint32_t b,
+                     uint32_t c, uint32_t d) {
+  g_esp -= 20;
+  at(g_esp)[0] = 0xDEAD0000u;
+  at(g_esp)[1] = a;
+  at(g_esp)[2] = b;
+  at(g_esp)[3] = c;
+  at(g_esp)[4] = d;
+  function();
+  g_esp += 16;
+  return g_eax;
+}
+void sub_005A9760(void) {
+  uint32_t path = at(g_esp)[1];
+  memcpy((char *)(g_mem_base + 0x00300100), "rb", 3);
+  uint32_t stream = call(sub_00634BB0, path, 0x00300100u, 0, 0);
+  g_eax = BODY;
+  g_esp += 4;
+}
+void sub_005C89B0(void) { g_esp += 4; }
+"""
+# Two records of 4 bytes from the save, then the count that fread returned.
+READ_TWO_RECORDS = "call(sub_00646178, 0x00300200u, 4, 2, stream)"
+REMOVE_PATH = "call(sub_00646950, path, 0, 0, 0)"
+UNRESOLVED_CALL = "recomp_lookup(0x00401000u) == NULL ? 0u : 1u"
+FWRITE = "call(sub_0064603F, 0x00300200u, 4, 1, stream)"
+
+
+def build_fake_load(tmp_path: Path, body: str) -> Path:
+    lifted = tmp_path / "load_lifted.c"
+    lifted.write_text(FAKE_LOAD.replace("BODY", body))
+    return build.build_load_runner(lifted, tmp_path / "load")
+
+
+def run_load(runner: Path, guest: Path, save: bytes, workdir: Path) -> tuple[str, int]:
+    result = subprocess.run(
+        [runner, guest], input=save, capture_output=True, cwd=workdir, check=False
+    )
+    return result.stdout.decode(), result.returncode
+
+
+def zero_guest(tmp_path: Path, size: int = saveload.HEAP_BASE - IMAGE_BASE) -> Path:
+    """Zeroed guest memory with the guest path at PATH_ADDRESS."""
+    memory = bytearray(size)
+    path = saveload.PATH_ADDRESS - IMAGE_BASE
+    memory[path : path + len(saveload.GUEST_PATH)] = saveload.GUEST_PATH
+    guest = tmp_path / "guest.bin"
+    guest.write_bytes(memory[:size])
+    return guest
+
+
+def test_save_shorter_than_read_reports_short_count(tmp_path: Path) -> None:
+    runner = build_fake_load(tmp_path, READ_TWO_RECORDS)
+
+    output, returncode = run_load(runner, zero_guest(tmp_path), b"123456", tmp_path)
+
+    assert returncode == 0
+    assert "status 1\n" in output
+    assert "input 6 bytes, read 6\n" in output
+
+
+def test_remove_asked_by_load_keeps_file_of_guest_path(tmp_path: Path) -> None:
+    runner = build_fake_load(tmp_path, REMOVE_PATH)
+    kept = tmp_path / saveload.GUEST_PATH.decode()
+    kept.write_bytes(b"kept")
+
+    output, returncode = run_load(runner, zero_guest(tmp_path), b"save", tmp_path)
+
+    assert returncode == 0
+    assert "remove refused 1\n" in output
+    assert kept.read_bytes() == b"kept"
+
+
+@pytest.mark.parametrize("body", [UNRESOLVED_CALL, FWRITE])
+def test_call_outside_load_path_stops_without_report(tmp_path: Path, body: str) -> None:
+    runner = build_fake_load(tmp_path, body)
+
+    output, returncode = run_load(runner, zero_guest(tmp_path), b"save", tmp_path)
+
+    assert returncode == FATAL
+    assert "status" not in output
+
+
+def test_short_guest_memory_is_refused(tmp_path: Path) -> None:
+    runner = build_fake_load(tmp_path, "0")
+
+    output, returncode = run_load(runner, zero_guest(tmp_path, size=4096), b"save", tmp_path)
+
+    assert returncode == USAGE
+    assert "status" not in output
