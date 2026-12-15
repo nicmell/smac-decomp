@@ -10,6 +10,7 @@
  * oracle in saveload.py. Exit status: 0 with a report, 2 on bad usage or
  * input, 3 when the guest leaves the load path. */
 
+#include <errno.h>
 #include <inttypes.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -484,9 +485,10 @@ int main(int argc, char **argv) {
   }
   for (size_t index = 0; index < tile_count; index++) {
     char *end = NULL;
+    errno = 0;
     tiles[index] = strtol(argv[index + 2u], &end, 10);
-    if (end == argv[index + 2u] || *end != 0 || tiles[index] < -MAP_LIMIT ||
-        tiles[index] > MAP_LIMIT) {
+    if (end == argv[index + 2u] || *end != 0 || errno == ERANGE ||
+        tiles[index] < INT32_MIN || tiles[index] > INT32_MAX) {
       fprintf(stderr, "bad coordinate %s\n", argv[index + 2u]);
       return USAGE;
     }

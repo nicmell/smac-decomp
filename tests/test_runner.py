@@ -163,12 +163,12 @@ SMALL_MAP_LOADED = "(*at(0x00949870) = 4, *at(0x00949874) = 2, *at(0x00939284) =
 
 def test_tile_off_map_or_off_parity_never_reaches_guest(tmp_path: Path) -> None:
     runner = build_fake_load(tmp_path, SMALL_MAP_LOADED)
-    tiles = ("2", "0", "1", "0", "4", "0", "-1", "1")
+    tiles = ("2", "0", "1", "0", "4", "0", "-1", "1", "513", "1")
 
     output, returncode = run_load(runner, zero_guest(tmp_path), b"save", tmp_path, tiles)
 
     assert returncode == 0
     assert "known-tiles 4 of 4\n" in output
     assert "tile 2,0 is_known 1 veh_at 7\n" in output
-    for invalid in ("1,0", "4,0", "-1,1"):
+    for invalid in ("1,0", "4,0", "-1,1", "513,1"):
         assert f"tile {invalid} invalid\n" in output

@@ -90,6 +90,16 @@ def compare_android(serial: str, build_dir: Path) -> None:
 
 
 Tiles = Sequence[tuple[int, int]]
+INT32_MIN, INT32_MAX = -(2**31), 2**31 - 1
+
+
+def _coordinate(text: str) -> int:
+    """Return a tile coordinate in the signed 32-bit range that runner/load.c accepts."""
+    value = int(text)
+    if not INT32_MIN <= value <= INT32_MAX:
+        message = f"{text} is outside the signed 32-bit range"
+        raise argparse.ArgumentTypeError(message)
+    return value
 
 
 def _load_cases(
@@ -170,7 +180,7 @@ def main() -> None:
     for tile_parser in (load_parser, load_android_parser):
         tile_parser.add_argument(
             "--tile",
-            type=int,
+            type=_coordinate,
             nargs=2,
             action="append",
             default=[],

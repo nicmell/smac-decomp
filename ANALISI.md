@@ -267,3 +267,5 @@ Limiti rimasti:
 - Non c’è ancora interfaccia: la selezione è solo da riga di comando.
 
 Verifica esaustiva dal clone separato: tutti i risultati di visibilità e occupazione di macOS e Android corrispondono alla scansione x86 indipendente. Le impronte dei CSV e i conteggi sono nel [dump di selezione](results/tile-selection.md). Un job per prova: macOS 1,79 s, RSS massimo 95.797.248 byte; Android 3,64 s, RSS massimo 101.351.424 byte; emulatore 18,48 s, RSS massimo 1.911.603.200 byte.
+
+Correzione dopo la revisione: il programma nativo rifiutava con codice 2, prima del caricamento, coordinate oltre ±512 che l’oracolo segnalava come `invalid`. Ora entrambi accettano ogni coordinata a 32 bit con segno e stampano `invalid` per quelle fuori dalla mappa. Il programma nativo rileva anche l’overflow di `strtol`. argparse rifiuta i valori fuori dall’intervallo a 32 bit. Il test della selezione copre x = 513 su una mappa 4 × 2. Gate superato. `load-host` sul salvataggio 2101 con le caselle (32,20), (513,1) e (−2147483648,0) dà rapporti identici: `veh_at 6` e due righe `invalid`. Con 2147483648, argparse termina con un errore prima del caricamento.
