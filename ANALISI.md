@@ -265,3 +265,5 @@ Limiti rimasti:
 - Il valore 6 di `veh_at` è il risultato della routine dopo la risalita della pila di unità; con una sola unità sulla casella coincide con il record.
 - La fazione è sempre quella attiva del file; `is_known` per le altre fazioni non è esposto.
 - Non c’è ancora interfaccia: la selezione è solo da riga di comando.
+
+Verifica esaustiva dal clone separato: tutti i risultati di visibilità e occupazione di macOS e Android corrispondono alla scansione x86 indipendente. Le impronte dei CSV e i conteggi sono nel [dump di selezione](results/tile-selection.md). Un job per prova: macOS 1,79 s, RSS massimo 95.797.248 byte; Android 3,64 s, RSS massimo 101.351.424 byte; emulatore 18,48 s, RSS massimo 1.911.603.200 byte.

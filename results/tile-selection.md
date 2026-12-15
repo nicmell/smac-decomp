@@ -45,3 +45,14 @@ Righe di riepilogo e di selezione di `load-host`, uguali per i due salvataggi e 
 ```
 
 Il 2102 ha le stesse righe, salvo `own-bases 1 of 5: 0(32,20)` e `own-units 1 of 11: 6(32,20)p2`.
+
+## Confronto di tutte le caselle
+
+Una seconda prova dal clone separato ha passato a `--tile` tutte le 1.152 coordinate valide di ciascun turno, in ordine di riga. Per ogni coordinata, la coppia restituita da ARM64 (visibilità, ID dell’unità in cima alla pila) coincide con una scansione x86 indipendente. Il confronto copre 2.304 posizioni su ciascuna piattaforma.
+
+| Turno | Conosciute | Occupate, incluse quelle sconosciute | Differenze macOS | Differenze Android | SHA-256 del CSV Android |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 2101 | 21 | 10 | 0 | 0 | `388247a79159ecb5135558bdfc1ced90c8edfe2cc1e9d97b8dd575877a785e9a` |
+| 2102 | 21 | 11 | 0 | 0 | `47624e6d2a214354aaed158076a43bba069e86054764a5ba7373805e04410b04` |
+
+I CSV locali in `.mac/selection-validation/*.android.csv` riportano le colonne `x,y,is_known,veh_at` con terminazioni LF. A (3,5) i due salvataggi danno `0,0` per visibilità e unità: il secondo zero identifica un’unità presente su una casella sconosciuta.
