@@ -296,3 +296,11 @@ Controlli: due test Node superati per geometria e visibilità; gate con 13 test 
 Il [dump con indice e istruzioni di ripresa](results/ida/README.md) contiene 5.347 funzioni, 5.111 globali, 221 importazioni e 109 tipi struttura. Per i 58 ingressi del percorso di interesse sono stati esportati 208 archi di chiamata, 6.963 riferimenti in ingresso e 1.539 blocchi. I due elenchi di riferimenti che raggiungono il limite MCP sono identificati nell’indice. Il manifesto pubblico identifica anche i file della copia privata locale tramite impronta.
 
 Completato il dump con i prototipi IDA dei 58 ingressi, 182 campi dei frame e il manifesto di 7.435 istruzioni archiviate in locale. Per ciascun disassemblato sono stati verificati il conteggio totale comunicato da IDA, il cursore di fine risposta e l’impronta del JSON estratto dallo ZIP.
+
+## 16 dicembre 2026 — mappa prodotta direttamente dal SAV su Android
+
+Il runner ARM64 ora accetta `load guest.bin --map-csv < partita.SAV`. Sul Pixel 8a ha prodotto 1.152 righe di dati per ciascun salvataggio. Entrambi i CSV coincidono byte per byte con le scansioni indipendenti registrate nel [dump di selezione](results/tile-selection.md). Il rapporto ordinario distingue i due stati: da 4 a 5 basi e da 12 a 11 unità, con 21 caselle conosciute in entrambi i turni. Le prime metà dei due SAV sono state rifiutate (status ospite 4), con zero byte di CSV.
+
+Dump locali in `.mac/direct-map/`: CSV dei due turni, rapporti del caricatore e log della verifica. Gate superato con 18 test. Misure con un job per comando: compilazione ARM64 1,84 s e RSS 80.625.664 byte; confronto sul dispositivo 0,59 s e RSS del processo host 9.388.032 byte; gate 3,48 s e RSS 53.690.368 byte; sessione emulatore 159,11 s e RSS 2.760.572.928 byte.
+
+Il runner si invoca dalla shell del dispositivo. Per il prossimo incremento si propone un APK di studio locale con un pulsante Apri salvataggio, il selettore documenti di Android e il visualizzatore già verificato. Il criterio di riuscita è passare da 2101 a 2102 dal selettore e mostrare il nuovo stato senza preparare un CSV sul Mac.

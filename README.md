@@ -52,6 +52,14 @@ Per ogni caso il programma di confronto verifica il valore di EAX, la posizione 
 
 Con `--tile X Y`, ripetibile, dopo un caricamento riuscito i comandi chiamano le routine originali `is_known` (0x00579840) e `veh_at` (0x005BFE90) e stampano i loro risultati grezzi. `known-tiles K of N` conta le caselle per cui `is_known` restituisce un valore diverso da 0 per la fazione attiva, su tutte le N caselle della mappa. `tile X,Y is_known K veh_at V` riporta le due chiamate su una casella. `is_known 0` indica una casella mai vista dalla fazione. `veh_at -1` indica una casella senza unità; `veh_at` non tiene conto di ciò che la fazione conosce. Una casella fuori dalla mappa o con X + Y dispari, che non esiste nella griglia del gioco, stampa `invalid` senza chiamate al codice ospite.
 
+Il programma `load` scrive anche la mappa completa direttamente dal salvataggio, senza rapporto. `uv run smac generate` produce `build/gen/guest.bin` e `uv run smac load-host` compila `build/host/load`:
+
+```sh
+build/host/load build/gen/guest.bin --map-csv < "/percorso/del/salvataggio.SAV" > map.csv
+```
+
+L’uscita è il CSV `x,y,is_known,veh_at` letto da `viewer/`, con terminazioni LF. La prima riga è l’intestazione. Segue una riga per ogni casella con X + Y pari, per righe crescenti di Y e poi di X. I valori sono i risultati grezzi di `is_known` e `veh_at` per la fazione attiva del file. Il programma scrive il CSV solo dopo che `load_daemon` è tornato pulito con codice 0 e dopo che tutte le chiamate della scansione sono tornate pulite. Un caricamento rifiutato dal gioco, una fazione attiva fuori da 0–7, una mappa fuori da 1–512 per lato e il flag 0x009B228C diverso da 0 terminano con codice 2. Una chiamata che lascia la pila o i registri alterati termina con codice 3. In questi casi l’uscita standard resta vuota e il motivo è sull’errore standard. Se la scrittura dell’uscita fallisce, il programma termina con codice 2 e il CSV può essere parziale: usare sempre il codice di uscita, non la sola presenza del file. L’opzione non accetta caselle sulla stessa riga di comando, e non esiste ancora un comando `smac` che la esegue sull’emulatore.
+
 ### Selezione a tocco su Android
 
 `viewer/` contiene una pagina HTML senza dipendenze. La pagina legge un CSV `x,y,is_known,veh_at`, come quelli scritti dalla prova di selezione, disegna le caselle come rombi sfalsati e descrive la casella toccata. Le caselle sconosciute sono scure e non mostrano unità, anche quando `veh_at` ne riporta una. Il nome di un’unità compare solo se un CSV `id,name` fornito a parte lo riporta. Senza quel file la pagina mostra il solo numero dell’unità.

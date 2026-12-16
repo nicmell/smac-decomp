@@ -80,7 +80,7 @@ void sub_005A9760(void) {
   g_esp += 4;
 }
 void sub_005C89B0(void) { g_esp += 4; }
-void sub_00579840(void) { g_eax = 1; g_esp += 4; }
+IS_KNOWN
 void sub_005BFE90(void) { g_eax = 7; g_esp += 4; }
 """
 # Two records of 4 bytes from the save, then the count that fread returned.
@@ -88,19 +88,20 @@ READ_TWO_RECORDS = "call(sub_00646178, 0x00300200u, 4, 2, stream)"
 REMOVE_PATH = "call(sub_00646950, path, 0, 0, 0)"
 UNRESOLVED_CALL = "recomp_lookup(0x00401000u) == NULL ? 0u : 1u"
 FWRITE = "call(sub_0064603F, 0x00300200u, 4, 1, stream)"
+CLEAN_IS_KNOWN = "void sub_00579840(void) { g_eax = 1; g_esp += 4; }"
 
 
-def build_fake_load(tmp_path: Path, body: str) -> Path:
+def build_fake_load(tmp_path: Path, body: str, is_known: str = CLEAN_IS_KNOWN) -> Path:
     lifted = tmp_path / "load_lifted.c"
-    lifted.write_text(FAKE_LOAD.replace("BODY", body))
+    lifted.write_text(FAKE_LOAD.replace("BODY", body).replace("IS_KNOWN", is_known))
     return build.build_load_runner(lifted, tmp_path / "load")
 
 
 def run_load(
-    runner: Path, guest: Path, save: bytes, workdir: Path, tiles: tuple[str, ...] = ()
+    runner: Path, guest: Path, save: bytes, workdir: Path, arguments: tuple[str, ...] = ()
 ) -> tuple[str, int]:
     result = subprocess.run(
-        [runner, guest, *tiles], input=save, capture_output=True, cwd=workdir, check=False
+        [runner, guest, *arguments], input=save, capture_output=True, cwd=workdir, check=False
     )
     return result.stdout.decode(), result.returncode
 
@@ -172,3 +173,43 @@ def test_tile_off_map_or_off_parity_never_reaches_guest(tmp_path: Path) -> None:
     assert "tile 2,0 is_known 1 veh_at 7\n" in output
     for invalid in ("1,0", "4,0", "-1,1", "513,1"):
         assert f"tile {invalid} invalid\n" in output
+
+
+def test_map_csv_lists_every_tile_of_the_grid_and_nothing_else(tmp_path: Path) -> None:
+    runner = build_fake_load(tmp_path, SMALL_MAP_LOADED)
+
+    output, returncode = run_load(runner, zero_guest(tmp_path), b"save", tmp_path, ("--map-csv",))
+
+    assert returncode == 0
+    assert output == "x,y,is_known,veh_at\n0,0,1,7\n2,0,1,7\n1,1,1,7\n3,1,1,7\n"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        SMALL_MAP_LOADED.replace("0u)", "1u)"),
+        "0",
+        SMALL_MAP_LOADED.replace("0u)", "*at(0x009B228C) = 1, 0u)"),
+    ],
+    ids=["load-status-1", "map-0x0", "vehicle-error-shown"],
+)
+def test_map_csv_without_a_scannable_map_prints_no_csv(tmp_path: Path, body: str) -> None:
+    runner = build_fake_load(tmp_path, body)
+
+    output, returncode = run_load(runner, zero_guest(tmp_path), b"save", tmp_path, ("--map-csv",))
+
+    assert returncode == USAGE
+    assert output == ""
+
+
+# is_known leaves one word on the guest stack on row 1, after row 0 returned clean.
+DIRTY_ON_ROW_1 = "void sub_00579840(void) { g_eax = 1; g_esp += at(g_esp)[2] == 1u ? 8u : 4u; }"
+
+
+def test_map_csv_stopped_mid_scan_prints_no_partial_csv(tmp_path: Path) -> None:
+    runner = build_fake_load(tmp_path, SMALL_MAP_LOADED, DIRTY_ON_ROW_1)
+
+    output, returncode = run_load(runner, zero_guest(tmp_path), b"save", tmp_path, ("--map-csv",))
+
+    assert returncode == FATAL
+    assert output == ""

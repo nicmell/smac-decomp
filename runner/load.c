@@ -2,13 +2,16 @@
  * prints the fields that the Load Game popup shows.
  *
  *   load GUEST_MEMORY [X Y]... < SAVE
+ *   load GUEST_MEMORY --map-csv < SAVE
  *
  * GUEST_MEMORY is the guest from the image base to the heap, as
  * smac_port.saveload.guest_memory builds it. The report has the format of
- * smac_port.saveload.report_lines, then the year line of the popup. The C
+ * smac_port.saveload.report_lines, then the year line of the popup. With
+ * --map-csv, stdout is only the map CSV that README.md describes. The C
  * runtime calls of the load path are adapters with the contract of the x86
- * oracle in saveload.py. Exit status: 0 with a report, 2 on bad usage or
- * input, 3 when the guest leaves the load path. */
+ * oracle in saveload.py. Exit status: 0 with a report or a map, 2 on bad
+ * usage or input or a map that cannot be scanned, 3 when the guest leaves the
+ * load path or, with --map-csv, when a guest call returns dirty. */
 
 #include <errno.h>
 #include <inttypes.h>
@@ -396,13 +399,18 @@ static void print_map_summary(int32_t player) {
   }
 }
 
+/* 1 when is_known and veh_at can run on every tile of the loaded map. */
+static int map_scannable(int32_t width, int32_t height) {
+  return width > 0 && width <= MAP_LIMIT && height > 0 && height <= MAP_LIMIT &&
+         read32(VEHICLE_ERROR_SHOWN) == 0;
+}
+
 /* Lines of smac_port.saveload.LoadMachine.selection: the original is_known and
  * veh_at on every tile, then on the tiles of the command line. */
 static void print_selection(int32_t player, const long *tiles, size_t count) {
   int32_t width = (int32_t)read32(MAP_WIDTH);
   int32_t height = (int32_t)read32(MAP_HEIGHT);
-  if (width <= 0 || width > MAP_LIMIT || height <= 0 || height > MAP_LIMIT ||
-      read32(VEHICLE_ERROR_SHOWN) != 0) {
+  if (!map_scannable(width, height)) {
     printf("selection refused\n");
     return;
   }
@@ -437,6 +445,49 @@ static void print_selection(int32_t player, const long *tiles, size_t count) {
     printf("tile %ld,%ld is_known %" PRIu32 " veh_at %" PRId32 "\n", x, y,
            is_known, (int32_t)vehicle);
   }
+}
+
+struct map_tile {
+  int32_t x, y;
+  uint32_t is_known;
+  int32_t vehicle;
+};
+
+/* The CSV x,y,is_known,veh_at of every tile, by row. Nothing reaches stdout
+ * until every call returned clean, so a stopped scan leaves no partial CSV. */
+static int print_map_csv(int32_t player) {
+  int32_t width = (int32_t)read32(MAP_WIDTH);
+  int32_t height = (int32_t)read32(MAP_HEIGHT);
+  if (!map_scannable(width, height)) {
+    fprintf(stderr, "map refused: %" PRId32 "x%" PRId32 "\n", width, height);
+    return 0;
+  }
+  size_t capacity = ((size_t)width * (size_t)height + 1u) / 2u;
+  struct map_tile *map = (struct map_tile *)calloc(capacity, sizeof *map);
+  if (map == NULL) {
+    fprintf(stderr, "out of memory\n");
+    return 0;
+  }
+  size_t count = 0;
+  for (int32_t y = 0; y < height; y++) {
+    for (int32_t x = y % 2; x < width; x += 2) {
+      uint32_t arguments[3] = {(uint32_t)x, (uint32_t)y, (uint32_t)player};
+      uint32_t is_known = 0;
+      uint32_t vehicle = 0;
+      if (!call_guest(sub_00579840, arguments, 3, &is_known) ||
+          !call_guest(sub_005BFE90, arguments, 2, &vehicle)) {
+        fatal("map scan returned dirty at row", (uint32_t)y);
+      }
+      map[count++] = (struct map_tile){x, y, is_known, (int32_t)vehicle};
+    }
+  }
+  printf("x,y,is_known,veh_at\n");
+  for (size_t index = 0; index < count; index++) {
+    printf("%" PRId32 ",%" PRId32 ",%" PRIu32 ",%" PRId32 "\n", map[index].x,
+           map[index].y, map[index].is_known, map[index].vehicle);
+  }
+  free(map);
+  return fflush(stdout) == 0 && !ferror(stdout);
 }
 
 static int load_guest(const char *path) {
@@ -477,10 +528,12 @@ static int read_save(void) {
 static int32_t field(uint32_t address) { return (int32_t)read32(address); }
 
 int main(int argc, char **argv) {
-  size_t tile_count = argc < 2 ? 1u : (size_t)argc - 2u;
+  int map_csv = argc == 3 && strcmp(argv[2], "--map-csv") == 0;
+  size_t tile_count = map_csv ? 0u : argc < 2 ? 1u : (size_t)argc - 2u;
   long *tiles = (long *)calloc(tile_count + 1u, sizeof *tiles);
   if (tile_count % 2u != 0 || tiles == NULL) {
-    fprintf(stderr, "usage: load GUEST_MEMORY [X Y]... < SAVE\n");
+    fprintf(stderr, "usage: load GUEST_MEMORY [X Y]... < SAVE\n"
+                    "       load GUEST_MEMORY --map-csv < SAVE\n");
     return USAGE;
   }
   for (size_t index = 0; index < tile_count; index++) {
@@ -510,6 +563,24 @@ int main(int argc, char **argv) {
   uint32_t arguments[2] = {PATH_ADDRESS, 0};
   uint32_t status = 0;
   int clean = call_guest(sub_005A9760, arguments, 2, &status);
+  if (map_csv) {
+    int32_t player = field(PLAYER);
+    int exit_status = 0;
+    if (!clean) {
+      fprintf(stderr, "load_daemon returned dirty\n");
+      exit_status = FATAL;
+    } else if (status != 0 || player < 0 || player >= PLAYER_COUNT) {
+      fprintf(stderr, "load failed: status %" PRIu32 ", player %" PRId32 "\n",
+              status, player);
+      exit_status = USAGE;
+    } else if (!print_map_csv(player)) {
+      exit_status = USAGE;
+    }
+    free(tiles);
+    free(save.data);
+    free(window);
+    return exit_status;
+  }
   printf("status %" PRIu32 "\n", status);
   printf("returned %s\n", clean ? "clean" : "dirty");
   printf("input %zu bytes, read %zu\n", save.size, save.position);
