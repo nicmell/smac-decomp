@@ -21,7 +21,7 @@ uv run smac setup
 uv run smac generate --exe "/percorso/di/terranx.exe"
 uv run smac compare-host
 uv run smac compare-android --serial emulator-5554
-uv run smac load-host --save "/percorso/di/partita.SAV"
+uv run smac load-host --save "/percorso/di/partita.SAV" --tile 32 20 --tile 31 19
 uv run smac load-android --serial emulator-5554 --save "/percorso/di/partita.SAV"
 ```
 
@@ -49,6 +49,8 @@ Per ogni caso il programma di confronto verifica il valore di EAX, la posizione 
 ### Caricamento di un salvataggio
 
 `load-host` e `load-android` chiamano `load_daemon` (0x005A9760) con un file esterno, poi la routine 0x005C89B0 che compone l’anno della finestra Load Game. I limiti del percorso tradotto sono in `src/smac_port/saveload.py`: le routine tradotte, le funzioni della libreria C sostituite da adattatori e le chiamate che interrompono la prova. Il rapporto contiene il codice di ritorno, i byte letti, un’impronta FNV-1a della memoria ospite e dello heap, il turno, gli anni, la difficoltà e i nomi del giocatore. Il comando fallisce se l’oracolo carica la prima metà del file o se il turno modificato non arriva nel rapporto.
+
+Con `--tile X Y`, ripetibile, dopo un caricamento riuscito i comandi chiamano le routine originali `is_known` (0x00579840) e `veh_at` (0x005BFE90) e stampano i loro risultati grezzi. `known-tiles K of N` conta le caselle per cui `is_known` restituisce un valore diverso da 0 per la fazione attiva, su tutte le N caselle della mappa. `tile X,Y is_known K veh_at V` riporta le due chiamate su una casella. `is_known 0` indica una casella mai vista dalla fazione. `veh_at -1` indica una casella senza unità; `veh_at` non tiene conto di ciò che la fazione conosce. Una casella fuori dalla mappa o con X + Y dispari, che non esiste nella griglia del gioco, stampa `invalid` senza chiamate al codice ospite.
 
 ## Controlli
 

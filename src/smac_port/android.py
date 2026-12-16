@@ -70,7 +70,8 @@ class Device:
     def staged(self, files: Sequence[Path], executable: str = "compare") -> Iterator[Execute]:
         """Push files to a fresh directory, yield a runner there, and remove the directory.
 
-        The runner runs the pushed executable with one argument and a pushed file as input.
+        The runner runs the pushed executable with space-separated arguments and a pushed file
+        as input.
         """
         remote = f"{REMOTE_PARENT}/smac-compare-{uuid.uuid4().hex[:12]}"
         self.shell(f"mkdir {shlex.quote(remote)}")
@@ -79,10 +80,11 @@ class Device:
                 self.run(["push", str(path), f"{remote}/{path.name}"])
             self.shell(f"chmod 700 {shlex.quote(remote)}/{shlex.quote(executable)}")
 
-            def execute(argument: str, stdin: str) -> tuple[str, int]:
+            def execute(arguments: str, stdin: str) -> tuple[str, int]:
+                words = " ".join(shlex.quote(word) for word in arguments.split())
                 command = (
                     f"cd {shlex.quote(remote)} && "
-                    f"./{shlex.quote(executable)} {shlex.quote(argument)} < {shlex.quote(stdin)}"
+                    f"./{shlex.quote(executable)} {words} < {shlex.quote(stdin)}"
                 )
                 result = self.shell(command, check=False)
                 return result.stdout + result.stderr, result.returncode

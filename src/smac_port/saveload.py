@@ -58,6 +58,8 @@ LOAD_DAEMON = Function("load_daemon", 0x005A9760, 0x005A9B19)
 # Appends TurnCurrentNum + StartingMissionYear to a string: the year of the
 # Load Game popup (0x005AAAB0).
 YEAR_TEXT = _sub(0x005C89B0, 0x005C89E4)
+IS_KNOWN = Function("is_known", 0x00579840, 0x00579896)
+VEH_AT = Function("veh_at", 0x005BFE90, 0x005BFF9E)
 # load_daemon, the game routines in its pcrecomp closure without those in
 # UNREACHED, and YEAR_TEXT.
 LOAD_LIFTED = (
@@ -89,6 +91,8 @@ LOAD_LIFTED = (
     _sub(0x00532B70, 0x00532C2B),
     ABS,
     YEAR_TEXT,
+    IS_KNOWN,
+    VEH_AT,
 )
 
 # C runtime routines of terranx.exe that host adapters replace, and the game's
@@ -119,6 +123,7 @@ UNREACHED = {
     0x0051E110: "the setup of several human players",
     0x0064603F: "fwrite",
     0x00644DFF: "exit",
+    0x006262F0: "the log of a vehicle bit error",
 }
 
 # Fields that the Load Game popup reads after load_daemon returns.
@@ -130,6 +135,23 @@ PLAYER = 0x00939284
 PLAYERS = 0x00946A50
 PLAYER_SIZE = 1436
 PLAYER_COUNT = 8
+# Map and object arrays of OpenSMACX: MapLongitudeBounds and MapLatitudeBounds,
+# Vehs[2049] and VehCurrentCount, Bases[512] and BaseCurrentCount. The unit
+# array ends at 0x0096C85C, where the next global starts.
+# Set once veh_at has shown its vehicle bit error; while it is 0, the error
+# path of veh_at reaches 0x006262F0 first.
+VEHICLE_ERROR_SHOWN = 0x009B228C
+MAP_LIMIT = 512
+MAP_WIDTH = 0x00949870
+MAP_HEIGHT = 0x00949874
+UNITS = 0x00952828
+UNIT_SIZE = 52
+UNIT_LIMIT = 2048
+UNIT_COUNT = 0x009A64C8
+BASES = 0x0097D040
+BASE_SIZE = 308
+BASE_LIMIT = 512
+BASE_COUNT = 0x009A64CC
 NAME_FIELDS = (("leader-name", 0x34), ("leader-title", 0x4C), ("faction-noun", 0x2E4))
 NAME_LENGTH = 24
 
@@ -432,16 +454,101 @@ class LoadMachine:
                 f"{name} {_text(memory(record + offset, NAME_LENGTH))}"
                 for name, offset in NAME_FIELDS
             ]
+            if status == 0:
+                lines += map_summary(memory, player)
         return lines
 
-    def load(self) -> Outcome:
-        """Call load_daemon(GUEST_PATH, 0), then YEAR_TEXT, and report the outcome."""
+    def selection(self, player: int, tiles: Sequence[tuple[int, int]]) -> list[str]:
+        """Return the lines of is_known on every tile and of is_known and veh_at on tiles.
+
+        A tile off the map or with x + y odd is not passed to the guest.
+        """
+        width, height = self._i32(MAP_WIDTH), self._i32(MAP_HEIGHT)
+        if not (0 < width <= MAP_LIMIT and 0 < height <= MAP_LIMIT) or self._i32(
+            VEHICLE_ERROR_SHOWN
+        ):
+            return ["selection refused"]
+
+        def call(function: Function, arguments: tuple[int, ...]) -> int:
+            result, clean = self._call(function, arguments)
+            if not clean:
+                message = f"{function.name}{arguments} returned dirty"
+                raise GuestError(message)
+            return int(struct.unpack("<i", struct.pack("<I", result))[0])
+
+        valid = [(x, y) for y in range(height) for x in range(y % 2, width, 2)]
+        known = sum(call(IS_KNOWN, (x, y, player)) != 0 for x, y in valid)
+        lines = [f"known-tiles {known} of {len(valid)}"]
+        for x, y in tiles:
+            if not (0 <= x < width and 0 <= y < height) or (x + y) % 2:
+                lines.append(f"tile {x},{y} invalid")
+                continue
+            is_known = call(IS_KNOWN, (x, y, player))
+            vehicle = call(VEH_AT, (x, y))
+            lines.append(f"tile {x},{y} is_known {is_known} veh_at {vehicle}")
+        return lines
+
+    def load(self, tiles: Sequence[tuple[int, int]] = ()) -> Outcome:
+        """Call load_daemon(GUEST_PATH, 0), then YEAR_TEXT, and report the outcome.
+
+        After a successful load, the report ends with the lines of selection.
+        """
         status, clean = self._call(LOAD_DAEMON, (PATH_ADDRESS, 0))
         lines = self._report(status, clean=clean)
         _, year_clean = self._call(YEAR_TEXT, (YEAR_BUFFER,))
         lines.append(f"popup-year {_text(self.read(YEAR_BUFFER, 16))}")
         lines.append(f"year-call {'clean' if year_clean else 'dirty'}")
+        player = self._i32(PLAYER)
+        if status == 0 and 0 <= player < PLAYER_COUNT:
+            lines += self.selection(player, tiles)
         return Outcome("\n".join(lines) + "\n", tuple(self.file.reads))
+
+
+SUMMARY_KEYS = (
+    "map ",
+    "own-bases ",
+    "own-units ",
+    "bases invalid",
+    "units invalid",
+    "known-tiles ",
+    "tile ",
+    "selection refused",
+)
+
+
+def map_summary(memory: Callable[[int, int], bytes], player: int) -> list[str]:
+    """Return the map size and the bases and units of player, as runner/load.c prints them.
+
+    Each item is its array index and tile; a unit also has its prototype. A
+    count outside its array gives one invalid line and no item.
+    """
+
+    def i32(address: int) -> int:
+        return int(struct.unpack("<i", memory(address, 4))[0])
+
+    lines = [f"map {i32(MAP_WIDTH)}x{i32(MAP_HEIGHT)}"]
+    base_count = i32(BASE_COUNT)
+    if 0 <= base_count <= BASE_LIMIT:
+        own = []
+        for index in range(base_count):
+            x, y, faction = struct.unpack("<hhB", memory(BASES + BASE_SIZE * index, 5))
+            if faction == player:
+                own.append(f"{index}({x},{y})")
+        lines.append(f"own-bases {len(own)} of {base_count}: {' '.join(own)}".rstrip())
+    else:
+        lines.append(f"bases invalid count {base_count}")
+    unit_count = i32(UNIT_COUNT)
+    if 0 <= unit_count <= UNIT_LIMIT:
+        own = []
+        for index in range(unit_count):
+            record = memory(UNITS + UNIT_SIZE * index, 15)
+            x, y, prototype, faction = struct.unpack("<hh6xh2xB", record)
+            if faction == player:
+                own.append(f"{index}({x},{y})p{prototype}")
+        lines.append(f"own-units {len(own)} of {unit_count}: {' '.join(own)}".rstrip())
+    else:
+        lines.append(f"units invalid count {unit_count}")
+    return lines
 
 
 def turn_offset(reads: Sequence[Read]) -> int:
@@ -486,26 +593,28 @@ def _require(condition: bool, what: str, report: str) -> None:  # noqa: FBT001
         raise GuestError(message)
 
 
-def cases(name: str, save: bytes, guest: bytes) -> tuple[Case, Case, Case]:
+def cases(
+    name: str, save: bytes, guest: bytes, tiles: Sequence[tuple[int, int]] = ()
+) -> tuple[Case, Case, Case]:
     """Return the save, its first half, and the save with the turn changed, with oracle reports.
 
     The oracle must load the save cleanly, fail on the first half, and show
     the changed turn, which it finds through the reads that it traced.
     """
     stem = name.rsplit(".", 1)[0]
-    real = LoadMachine(guest, save).load()
+    real = LoadMachine(guest, save).load(tiles)
     for key, value in (("status", "0"), ("returned", "clean"), ("year-call", "clean")):
         _require(_field(real.report, key) == value, f"{name} gives {key} not {value}", real.report)
 
     truncated = save[: len(save) // 2]
-    short = LoadMachine(guest, truncated).load()
+    short = LoadMachine(guest, truncated).load(tiles)
     _require(_field(short.report, "status") != "0", "the first half loads", short.report)
 
     offset = turn_offset(real.reads)
     turn = int.from_bytes(save[offset : offset + 4], "little", signed=True)
     changed_turn = (turn + TURN_CHANGE).to_bytes(4, "little", signed=True)
     changed = save[:offset] + changed_turn + save[offset + 4 :]
-    counterfactual = LoadMachine(guest, changed).load()
+    counterfactual = LoadMachine(guest, changed).load(tiles)
     _require(
         _field(counterfactual.report, "status") == "0"
         and _field(counterfactual.report, "turn") == str(turn + TURN_CHANGE),
@@ -520,11 +629,16 @@ def cases(name: str, save: bytes, guest: bytes) -> tuple[Case, Case, Case]:
 
 
 def check_all(
-    cases: Sequence[Case], guest: str, execute: Execute, log: Callable[[str], None]
+    cases: Sequence[Case],
+    guest: str,
+    tiles: Sequence[tuple[int, int]],
+    execute: Execute,
+    log: Callable[[str], None],
 ) -> None:
     """Require the runner report on every case to equal the oracle report, byte for byte."""
     for case in cases:
-        output, returncode = execute(guest, case.name)
+        argument = " ".join([guest, *(str(value) for tile in tiles for value in tile)])
+        output, returncode = execute(argument, case.name)
         if returncode != 0 or output != case.expected:
             message = (
                 f"{case.name}: runner (exit {returncode}) differs from the oracle.\n"
@@ -535,3 +649,6 @@ def check_all(
             f"{key} {_field(case.expected, key)}" for key in ("status", "turn", "popup-year")
         )
         log(f"{case.name}: same report as the oracle, {fields}")
+        for line in case.expected.splitlines():
+            if line.startswith(SUMMARY_KEYS):
+                log(f"  {line}")
