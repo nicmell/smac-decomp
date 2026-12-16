@@ -290,3 +290,7 @@ Con il visualizzatore del commit `0bcc07a`, Chrome su Android 16 ARM64 ha carica
 Dump testuali locali in `.mac/touch/{scout,unknown}.json`. Il browser usa dati esportati dal runner. Il collegamento diretto tra salvataggio, caricatore ARM64 e interfaccia resta il prossimo esperimento.
 
 Controlli: due test Node superati per geometria e visibilità; gate con 13 test superati. Commit con gate: un job, 3,87 s, RSS massimo 60.702.720 byte. Sessione emulatore read-only: un job, 267,54 s, RSS massimo 3.410.722.816 byte. Emulatore e server HTTP arrestati.
+
+## 16 dicembre 2026 — dump IDA prima del collegamento Android
+
+Il [dump con indice e istruzioni di ripresa](results/ida/README.md) contiene 5.347 funzioni, 5.111 globali, 221 importazioni e 109 tipi struttura. Per i 58 ingressi del percorso di interesse sono stati esportati 208 archi di chiamata, 6.963 riferimenti in ingresso e 1.539 blocchi. I due elenchi di riferimenti che raggiungono il limite MCP sono identificati nell’indice. Il manifesto pubblico identifica anche i file della copia privata locale tramite impronta.
