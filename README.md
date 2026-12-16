@@ -1,0 +1,70 @@
+# Confronto delle routine tradotte di Alien Crossfire
+
+Gli strumenti di questo repository traducono in C routine di `terranx.exe` e le confrontano con il codice x86 originale: due routine di calcolo e il percorso con cui il gioco legge un salvataggio. Il contesto e il diario delle prove sono in [ANALISI.md](ANALISI.md).
+
+Il repository non contiene file del gioco. Ogni comando legge l’eseguibile da un percorso esterno e scrive i prodotti in `build/`, una directory ignorata da Git.
+
+## Requisiti
+
+- [uv](https://docs.astral.sh/uv/) 0.11 o successivo. uv installa Python 3.12 e le dipendenze fissate in `uv.lock`.
+- Un compilatore C per la macchina locale, preso da `CC` o da `cc`.
+- Una copia di `terranx.exe` con SHA-256 `573fd44cf18392da7cd048e2d8c24a8e130034364f374647e34e79a6c621d6f4`.
+- Per Android: NDK 27.2.12479018 e adb. Il programma cerca l’NDK in `ANDROID_NDK_ROOT`, poi in `ANDROID_HOME/ndk/27.2.12479018` e nelle directory predefinite dell’SDK. Cerca adb in `ADB`, nel `PATH` e in `ANDROID_HOME/platform-tools`.
+
+## Comandi
+
+Eseguire i comandi dalla directory del clone.
+
+```sh
+uv sync
+uv run smac setup
+uv run smac generate --exe "/percorso/di/terranx.exe"
+uv run smac compare-host
+uv run smac compare-android --serial emulator-5554
+uv run smac load-host --save "/percorso/di/partita.SAV" --tile 32 20 --tile 31 19
+uv run smac load-android --serial emulator-5554 --save "/percorso/di/partita.SAV"
+```
+
+- `setup` attiva l’hook di pre-commit in `.githooks/` e scarica pcrecomp.
+- `generate` verifica SHA-256 e tabella delle sezioni del PE, traduce le routine e registra i risultati originali con Unicorn. Scrive `build/gen/lifted.c`, `build/gen/recomp_types.h` e un CSV per prova. Scrive anche il percorso di caricamento tradotto, `build/gen/load_lifted.c`, e la memoria ospite di partenza, `build/gen/guest.bin`.
+- `compare-host` compila il programma di confronto per la macchina locale e lo esegue su entrambi i CSV.
+- `compare-android` compila lo stesso programma per Android ARM64 e lo esegue sul dispositivo indicato da `--serial`. Il dispositivo deve riportare l’ABI `arm64-v8a`. I file vanno in una directory temporanea sotto `/data/local/tmp`, rimossa al termine.
+- `load-host` carica ogni file indicato da `--save` con il percorso tradotto sulla macchina locale. `load-android` fa lo stesso sul dispositivo indicato da `--serial`. Per ogni salvataggio i comandi provano tre file: l’originale, la sua prima metà e una copia con il turno aumentato di 100. Il rapporto del programma deve coincidere byte per byte con quello del codice x86 sotto Unicorn. Le copie vanno in una directory temporanea sotto `build/`, rimossa al termine.
+
+`compare-host` e `compare-android` si concludono con un controllo negativo. Il programma riceve una copia del CSV della mappa in cui il caso di bordo (0, 0)–(62, 0) su mappa circolare larga 64 ha un risultato atteso errato. Il comando fallisce se il programma non segnala esattamente quella discordanza.
+
+Ogni comando esce con codice 1 e un messaggio `error:` quando una verifica fallisce.
+
+## Le prove
+
+| Prova | Routine | Casi |
+| --- | --- | ---: |
+| `vector-dist` | 0x004F8090–0x004F80CB, con `abs` a 0x00644F3A–0x00644F45 | 16.641 |
+| `map-distance` | 0x005A5910–0x005A5987, con `abs` | 46.080 |
+
+Gli intervalli escludono l’estremo finale. La griglia di `vector-dist` copre dx e dy da −64 a +64. La griglia di `map-distance` copre le larghezze 32, 64 e 80, le mappe piatte e circolari, tutte le coppie di ascisse e due ordinate di destinazione per ascissa. Il generatore controlla lo SHA-256 di ogni CSV: un cambiamento dell’oracolo o della griglia interrompe il comando.
+
+Per ogni caso il programma di confronto verifica il valore di EAX, la posizione di ESP al ritorno e la conservazione di EBX, EBP, ESI ed EDI.
+
+### Caricamento di un salvataggio
+
+`load-host` e `load-android` chiamano `load_daemon` (0x005A9760) con un file esterno, poi la routine 0x005C89B0 che compone l’anno della finestra Load Game. I limiti del percorso tradotto sono in `src/smac_port/saveload.py`: le routine tradotte, le funzioni della libreria C sostituite da adattatori e le chiamate che interrompono la prova. Il rapporto contiene il codice di ritorno, i byte letti, un’impronta FNV-1a della memoria ospite e dello heap, il turno, gli anni, la difficoltà e i nomi del giocatore. Il comando fallisce se l’oracolo carica la prima metà del file o se il turno modificato non arriva nel rapporto.
+
+Con `--tile X Y`, ripetibile, dopo un caricamento riuscito i comandi chiamano le routine originali `is_known` (0x00579840) e `veh_at` (0x005BFE90) e stampano i loro risultati grezzi. `known-tiles K of N` conta le caselle per cui `is_known` restituisce un valore diverso da 0 per la fazione attiva, su tutte le N caselle della mappa. `tile X,Y is_known K veh_at V` riporta le due chiamate su una casella. `is_known 0` indica una casella mai vista dalla fazione. `veh_at -1` indica una casella senza unità; `veh_at` non tiene conto di ciò che la fazione conosce. Una casella fuori dalla mappa o con X + Y dispari, che non esiste nella griglia del gioco, stampa `invalid` senza chiamate al codice ospite.
+
+## Controlli
+
+`uv run smac-gate` esegue tutti i controlli senza rete: lock delle dipendenze, ruff, mypy, clang-format, avvisi di clang con `-Weverything` sul C scritto a mano e i test di regressione. L’hook di pre-commit esegue lo stesso comando.
+
+La configurazione di ruff, mypy e clang-format è in `pyproject.toml` e `.clang-format`. `uv lock` accetta solo distribuzioni pubblicate da almeno sette giorni (`exclude-newer` in `pyproject.toml`).
+
+## Dipendenze
+
+| Dipendenza | Versione | Licenza |
+| --- | --- | --- |
+| [pcrecomp](https://github.com/sp00nznet/pcrecomp) | commit `904ac31`, archivio verificato con SHA-256 | MIT |
+| capstone | 5.0.6 | BSD-3-Clause |
+| unicorn | 2.1.4 | GPL-2.0 |
+| ruff, mypy, pytest | fissate in `uv.lock` | MIT |
+
+GitHub genera l’archivio di pcrecomp al momento della richiesta. Se GitHub cambia la compressione, lo SHA-256 cambia e `setup` o `generate` falliscono anche con il commit corretto.

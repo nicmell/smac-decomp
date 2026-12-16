@@ -12,3 +12,9 @@ Sid Meier's Alpha Centauri/
 *.nam
 *.til
 .DS_Store
+build/
+.venv/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
