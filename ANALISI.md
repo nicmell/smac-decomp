@@ -308,3 +308,9 @@ Il runner si invoca dalla shell del dispositivo. Per il prossimo incremento si p
 ## APK locale — prova di accettazione del selettore
 
 Sul Pixel 8a aprire 2101 e poi 2102 dal selettore documenti, nella stessa sessione. La prima schermata deve mostrare 4 basi e la seconda 5: un risultato precedente rimasto in cache mostrerebbe ancora 4. In entrambi i turni sono attese 21 caselle conosciute e l’unità 6 a (32,20). Annullare la scelta deve conservare la partita corrente; scegliere la prima metà del SAV 2101 deve segnalare il fallimento senza presentare i dati precedenti come appartenenti al file troncato.
+
+## 16 dicembre 2026 — APK verificato sul Pixel 8a
+
+La [prova del selettore Android](results/android-apk.md) è passata con entrambi i salvataggi, con il file dimezzato e con la riapertura di una partita valida dopo l’errore. Verificati anche la selezione dell’unità 6 e il ritorno dal selettore senza cambiare partita. Il caricatore viene eseguito due volte sul dispositivo per produrre il CSV e il rapporto con anno e basi. Il prossimo incremento è risolvere il nome del prototipo dai dati del gioco.
+
+Gate con 18 test superati e due test Node superati. Misure dei run finali con un job per comando: compilazione e firma APK 1,32 s e RSS 164.708.352 byte; prova dal selettore in quattro passi 29,94 s e RSS host 29.573.120 byte; gate 2,09 s e RSS 64.847.872 byte; emulatore read-only 540,36 s e RSS 4.292.755.456 byte. L’emulatore di prova è stato spento.

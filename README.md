@@ -79,6 +79,35 @@ Sul dispositivo aprire `http://localhost:8000/` in Chrome. La pagina carica `map
 
 I test della pagina usano solo Node 20 o successivo: `node --test viewer/grid.test.js`. Il gate non li esegue.
 
+### App Android
+
+`app/` contiene un’app di studio senza permessi, per Android 10 (API 29) o successivo su ARM64, come il programma `load`. Il pulsante Apri salvataggio apre il selettore documenti di Android, nella cartella Download. Il tasto Indietro chiude il selettore senza scegliere. Per ogni file scelto l’app crea una directory nuova nella propria cache e vi copia il salvataggio e la memoria ospite. Poi esegue due volte il programma `load` ARM64: con `--map-csv` per la mappa e senza opzioni per il rapporto ordinario. Al termine, anche dopo un errore, cancella la directory. Una nuova scelta interrompe il caricamento in corso.
+
+Dal rapporto l’app mostra una riga di stato: `NOME: anno A, basi B, caselle conosciute K`, dove A è il Mission Year e B il numero totale di basi. Il visualizzatore di `viewer/` compare sotto la riga solo dopo un caricamento riuscito. Durante un caricamento e dopo un errore resta nascosto. Un file rifiutato dal gioco mostra `NOME: file non valido (motivo).`. La WebView usa l’origine sintetica `https://smac.invalid/`, servita dall’app senza rete: pagina, `grid.js` e l’ultima `map.csv`. Ogni altro indirizzo riceve 403. Con `?app` la pagina nasconde i due campi file.
+
+Requisiti, oltre a quelli di `load-android`:
+
+- Android SDK con build-tools che contengono `aapt`, `d8`, `zipalign` e `apksigner`, e una piattaforma `android-29` o successiva. Lo script usa `ANDROID_HOME`, poi `ANDROID_SDK_ROOT`, poi `~/Library/Android/sdk`, e sceglie le versioni più recenti. `ANDROID_BUILD_TOOLS` e `ANDROID_JAR` le sostituiscono.
+- JDK 11 o successivo, con `javac` e `keytool` nel `PATH`.
+- `build/gen/guest.bin` da `uv run smac generate` e `build/android/load` da `uv run smac load-android`.
+
+```sh
+/usr/bin/time -l sh app/build.sh
+adb -s SERIALE install -r build/app/smac-viewer.apk
+```
+
+Lo script lavora senza rete e scrive tutto in `build/app/`. Il programma `load` entra nell’APK come `lib/arm64-v8a/libsmacload.so`. Il manifesto chiede l’estrazione delle librerie native, e l’app esegue il programma dalla loro directory, `nativeLibraryDir`. La memoria ospite entra come asset `guest.bin`. La firma usa `~/.android/debug.keystore`. Se manca, lo script crea `build/debug.keystore` e lo riusa nelle build successive.
+
+Prova di accettazione: con il dispositivo sbloccato e l’app installata, eseguire
+
+```sh
+uv run python app/acceptance.py --serial SERIALE \
+  --save-2101 "/percorso/del/2101.SAV" --save-2102 "/percorso/del/2102.SAV" \
+  --screens build/app/acceptance
+```
+
+Lo script copia in `/sdcard/Download` i due salvataggi e la prima metà del 2101, con nomi `smac-ETICHETTA-2101.SAV`, `-2102.SAV` e `-half.SAV`. Poi apre in sequenza 2101, 2102, la metà e di nuovo 2101, toccando il pulsante e il nome del file nel selettore. Dopo ogni scelta legge dalla riga di stato del file anno, basi totali e caselle conosciute, e controlla se la WebView della mappa è visibile. Valori attesi: 2101, 4 e 21 con la mappa; 2102, 5 e 21 con la mappa; per la metà, `non valido` senza mappa; di nuovo 2101, 4 e 21 con la mappa. Al termine, anche in caso di errore, cancella i file copiati e chiude l’app. Con `--screens` salva una schermata per passo, per controllare a vista il disegno della mappa. Lo script fallisce se il nome del file non è visibile nel selettore. Durante l’attesa si può scorrere l’elenco per portare il file sullo schermo.
+
 ## Controlli
 
 `uv run smac-gate` esegue tutti i controlli senza rete: lock delle dipendenze, ruff, mypy, clang-format, avvisi di clang con `-Weverything` sul C scritto a mano e i test di regressione. L’hook di pre-commit esegue lo stesso comando.
