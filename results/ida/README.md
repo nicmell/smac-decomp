@@ -9,3 +9,5 @@ Per riprendere dal caricamento, partire da `load_daemon` (0x005A9760). Per la se
 Il campo `more_xrefs` segnala due elenchi limitati ai primi 1.000 riferimenti da MCP: 0x006169A0 e 0x00645470. Per l’elenco completo usare il comando dei riferimenti incrociati di IDA su questi indirizzi.
 
 La copia privata `.mac/ida-20261216/private.zip` raccoglie i componenti del database aperto, il database storico di OpenSMACX e gli export locali precedenti del caricatore, inclusi pseudocodice e grafi. `local-manifest.csv` ne elenca i membri con SHA-256. Verificati CRC dello ZIP e identità dei membri con i file su disco. La riapertura di una copia dei componenti del database attivo resta da provare. Lo script locale di estrazione MCP è `.mac/ida-20261216/capture.py`.
+
+Per le stesse routine, `prototypes.csv` conserva le firme inferite da IDA e `stack.csv` i campi dei frame. Gli offset si riferiscono al frame IDA. L’archivio privato `.mac/ida-20261216/disassembly.zip` contiene una risposta MCP JSON completa per indirizzo, incluse istruzioni e annotazioni restituite da IDA. I conteggi e gli SHA-256 dei singoli JSON sono in `local-disassembly.csv`.

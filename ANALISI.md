@@ -294,3 +294,5 @@ Controlli: due test Node superati per geometria e visibilità; gate con 13 test 
 ## 16 dicembre 2026 — dump IDA prima del collegamento Android
 
 Il [dump con indice e istruzioni di ripresa](results/ida/README.md) contiene 5.347 funzioni, 5.111 globali, 221 importazioni e 109 tipi struttura. Per i 58 ingressi del percorso di interesse sono stati esportati 208 archi di chiamata, 6.963 riferimenti in ingresso e 1.539 blocchi. I due elenchi di riferimenti che raggiungono il limite MCP sono identificati nell’indice. Il manifesto pubblico identifica anche i file della copia privata locale tramite impronta.
+
+Completato il dump con i prototipi IDA dei 58 ingressi, 182 campi dei frame e il manifesto di 7.435 istruzioni archiviate in locale. Per ciascun disassemblato sono stati verificati il conteggio totale comunicato da IDA, il cursore di fine risposta e l’impronta del JSON estratto dallo ZIP.
