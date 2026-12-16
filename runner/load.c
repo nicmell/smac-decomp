@@ -1,7 +1,7 @@
 /* Loads an external Alien Crossfire save through the lifted load_daemon and
  * prints the fields that the Load Game popup shows.
  *
- *   load GUEST_MEMORY < SAVE
+ *   load GUEST_MEMORY [X Y]... < SAVE
  *
  * GUEST_MEMORY is the guest from the image base to the heap, as
  * smac_port.saveload.guest_memory builds it. The report has the format of
@@ -10,6 +10,7 @@
  * oracle in saveload.py. Exit status: 0 with a report, 2 on bad usage or
  * input, 3 when the guest leaves the load path. */
 
+#include <errno.h>
 #include <inttypes.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -45,6 +46,8 @@ uint32_t g_icall_trace_idx, g_icall_count;
 #define PLAYERS 0x00946A50u
 #define PLAYER_SIZE 1436u
 #define PLAYER_COUNT 8
+#define VEHICLE_ERROR_SHOWN 0x009B228Cu
+#define MAP_LIMIT 512
 #define MAP_WIDTH 0x00949870u
 #define MAP_HEIGHT 0x00949874u
 #define UNITS 0x00952828u
@@ -287,6 +290,7 @@ void sub_005C5AE0(void) { unreached("the display after a load"); }
 void sub_0051E110(void) { unreached("the setup of several human players"); }
 void sub_0064603F(void) { unreached("fwrite"); }
 void sub_00644DFF(void) { unreached("exit"); }
+void sub_006262F0(void) { unreached("the log of a vehicle bit error"); }
 
 recomp_func_t recomp_lookup(uint32_t va) {
   fatal("unresolved indirect call to", va);
@@ -392,6 +396,49 @@ static void print_map_summary(int32_t player) {
   }
 }
 
+/* Lines of smac_port.saveload.LoadMachine.selection: the original is_known and
+ * veh_at on every tile, then on the tiles of the command line. */
+static void print_selection(int32_t player, const long *tiles, size_t count) {
+  int32_t width = (int32_t)read32(MAP_WIDTH);
+  int32_t height = (int32_t)read32(MAP_HEIGHT);
+  if (width <= 0 || width > MAP_LIMIT || height <= 0 || height > MAP_LIMIT ||
+      read32(VEHICLE_ERROR_SHOWN) != 0) {
+    printf("selection refused\n");
+    return;
+  }
+  uint32_t known = 0;
+  uint32_t total = 0;
+  for (int32_t y = 0; y < height; y++) {
+    for (int32_t x = y % 2; x < width; x += 2) {
+      uint32_t arguments[3] = {(uint32_t)x, (uint32_t)y, (uint32_t)player};
+      uint32_t result = 0;
+      if (!call_guest(sub_00579840, arguments, 3, &result)) {
+        fatal("is_known returned dirty at row", (uint32_t)y);
+      }
+      known += result != 0;
+      total++;
+    }
+  }
+  printf("known-tiles %" PRIu32 " of %" PRIu32 "\n", known, total);
+  for (size_t index = 0; index + 1u < count; index += 2u) {
+    long x = tiles[index];
+    long y = tiles[index + 1u];
+    if (x < 0 || x >= width || y < 0 || y >= height || (x + y) % 2 != 0) {
+      printf("tile %ld,%ld invalid\n", x, y);
+      continue;
+    }
+    uint32_t arguments[3] = {(uint32_t)x, (uint32_t)y, (uint32_t)player};
+    uint32_t is_known = 0;
+    uint32_t vehicle = 0;
+    if (!call_guest(sub_00579840, arguments, 3, &is_known) ||
+        !call_guest(sub_005BFE90, arguments, 2, &vehicle)) {
+      fatal("selection returned dirty at column", (uint32_t)x);
+    }
+    printf("tile %ld,%ld is_known %" PRIu32 " veh_at %" PRId32 "\n", x, y,
+           is_known, (int32_t)vehicle);
+  }
+}
+
 static int load_guest(const char *path) {
   FILE *file = fopen(path, "rb");
   if (file == NULL) {
@@ -430,9 +477,21 @@ static int read_save(void) {
 static int32_t field(uint32_t address) { return (int32_t)read32(address); }
 
 int main(int argc, char **argv) {
-  if (argc != 2) {
-    fprintf(stderr, "usage: load GUEST_MEMORY < SAVE\n");
+  size_t tile_count = argc < 2 ? 1u : (size_t)argc - 2u;
+  long *tiles = (long *)calloc(tile_count + 1u, sizeof *tiles);
+  if (tile_count % 2u != 0 || tiles == NULL) {
+    fprintf(stderr, "usage: load GUEST_MEMORY [X Y]... < SAVE\n");
     return USAGE;
+  }
+  for (size_t index = 0; index < tile_count; index++) {
+    char *end = NULL;
+    errno = 0;
+    tiles[index] = strtol(argv[index + 2u], &end, 10);
+    if (end == argv[index + 2u] || *end != 0 || errno == ERANGE ||
+        tiles[index] < INT32_MIN || tiles[index] > INT32_MAX) {
+      fprintf(stderr, "bad coordinate %s\n", argv[index + 2u]);
+      return USAGE;
+    }
   }
   window = (uint8_t *)calloc(HEAP_END - STACK_BASE, 1);
   if (window == NULL) {
@@ -479,6 +538,10 @@ int main(int argc, char **argv) {
   int year_clean = call_guest(sub_005C89B0, year_arguments, 1, &ignored);
   print_text("popup-year", YEAR_BUFFER, YEAR_LENGTH);
   printf("year-call %s\n", year_clean ? "clean" : "dirty");
+  if (status == 0 && player >= 0 && player < PLAYER_COUNT) {
+    print_selection(player, tiles, tile_count);
+  }
+  free(tiles);
   free(save.data);
   free(window);
   return 0;

@@ -244,3 +244,30 @@ Misure con /usr/bin/time -l, 1 job ciascuna: `load-host` 1,38 s e 94.420.992 byt
 Conferma finale su Android anche per il 2102: AVD Pixel 8a, turno 2, anno 2102, mappa 48 × 48, base 0 e unità 6 (prototipo 2) a (32,20), su 5 basi e 11 unità totali. Le copie troncata e con turno modificato producono gli stessi rapporti del codice x86. Un job, 1,71 s, RSS massimo 95.338.496 byte.
 
 Punto di ripresa: tradurre la verifica della visibilità a 0x00579840 e la ricerca dell’unità sulla casella a 0x005BFE90. L’oracolo del 2101 dà 21 caselle conosciute, unità 6 a (32,20) e −1 a (31,19). Questi tre valori consentono di verificare la selezione prima di collegarla al tocco sulla mappa Android.
+
+## 15 dicembre 2026 — riferimento x86 per la selezione delle caselle
+
+Una scansione indipendente con le routine originali sui due salvataggi trova 21 caselle conosciute su 1.152 in entrambi i turni. Le caselle occupate da almeno un’unità sono 10 nel 2101 e 11 nel 2102. A (32,20) la ricerca restituisce l’unità 6; a (31,19) restituisce −1. A (3,5) restituisce l’unità 0 anche se la casella è sconosciuta alla fazione attiva: per la futura interfaccia occorre verificare la visibilità prima di mostrare l’unità. I dump locali `.mac/selection-validation/*.original.json` conservano le coordinate, gli ID e l’impronta del rispettivo SAV.
+
+## 15 dicembre 2026 — selezione di caselle con is_known e veh_at
+
+Dopo un caricamento riuscito, l’oracolo x86 e il programma ARM64 eseguono le routine originali `is_known` (0x00579840–0x00579896) e `veh_at` (0x005BFE90–0x005BFF9E). Le due routine sono tradotte con pcrecomp nello stesso file del percorso di caricamento. Le caselle vengono da `--tile X Y` di `load-host` e `load-android`. `is_known` non chiama altre routine. `veh_at` chiama 0x006262F0 e 0x00532A90 solo quando la casella segnala un’unità che nessun record contiene. Questo ramo di errore non è tradotto oltre la chiamata: 0x006262F0, il log dell’errore, ferma la prova. Il flag 0x009B228C, che fa saltare il log, deve valere 0; altrimenti la selezione stampa `selection refused`. Prima di ogni chiamata, il programma scarta le caselle fuori dalla mappa e quelle con X + Y dispari.
+
+Il nuovo test fallisce se una casella con parità errata o fuori dalla mappa arriva al codice ospite.
+
+Risultati sui due salvataggi di riferimento, con la fazione 1: `is_known` vale 1 su 21 delle 1.152 caselle. `veh_at` restituisce 6 a (32,20) e −1 a (31,19), (33,21) e (31,17), caselle conosciute. A (0,0), casella sconosciuta, `is_known` vale 0 e `veh_at` −1. I valori coincidono con quelli della traccia indipendente in `.mac/research-save/FINDINGS.md`. Su macOS e su Android (Pixel 8a, API 36, arm64-v8a, avviato read-only sulla porta 5580 e poi spento), i rapporti di oracolo e programma coincidono per i due file e per i loro controlli. Comandi, impronte degli ingressi e uscita sono in `results/tile-selection.md`.
+
+Misure con /usr/bin/time -l, 1 job ciascuna: `load-host` 2,19 s e 120.078.336 byte di RSS massimo; `load-android` 4,90 s e 94.732.288 byte; emulatore 24,53 s e 2.546.696.192 byte. Le 1.152 chiamate di `is_known` per caso spiegano l’aumento rispetto alla prova precedente.
+
+Limiti rimasti:
+
+- Il ramo di errore di `veh_at` non è stato raggiunto e resta intrappolato.
+- Il valore 6 di `veh_at` è il risultato della routine dopo la risalita della pila di unità; con una sola unità sulla casella coincide con il record.
+- La fazione è sempre quella attiva del file; `is_known` per le altre fazioni non è esposto.
+- Non c’è ancora interfaccia: la selezione è solo da riga di comando.
+
+Verifica esaustiva dal clone separato: tutti i risultati di visibilità e occupazione di macOS e Android corrispondono alla scansione x86 indipendente. Le impronte dei CSV e i conteggi sono nel [dump di selezione](results/tile-selection.md). Un job per prova: macOS 1,79 s, RSS massimo 95.797.248 byte; Android 3,64 s, RSS massimo 101.351.424 byte; emulatore 18,48 s, RSS massimo 1.911.603.200 byte.
+
+Correzione dopo la revisione: il programma nativo rifiutava con codice 2, prima del caricamento, coordinate oltre ±512 che l’oracolo segnalava come `invalid`. Ora entrambi accettano ogni coordinata a 32 bit con segno e stampano `invalid` per quelle fuori dalla mappa. Il programma nativo rileva anche l’overflow di `strtol`. argparse rifiuta i valori fuori dall’intervallo a 32 bit. Il test della selezione copre x = 513 su una mappa 4 × 2. Gate superato. `load-host` sul salvataggio 2101 con le caselle (32,20), (513,1) e (−2147483648,0) dà rapporti identici: `veh_at 6` e due righe `invalid`. Con 2147483648, argparse termina con un errore prima del caricamento.
+
+Conferma Android della correzione dei limiti: sui due file l’interrogazione di (513,0), (−2147483648,0) e (2147483647,0) restituisce `invalid`; nella stessa invocazione (32,20) resta conosciuta con unità 6 e (3,5) sconosciuta con unità 0. Dump locale `.mac/selection-validation/range-android.log`, un job, 3,87 s e RSS massimo 109.068.288 byte.
