@@ -277,3 +277,16 @@ Conferma Android della correzione dei limiti: sui due file l’interrogazione di
 Le PR 4, 3, 2 e 1 sono confluite su `main` attraverso merge GitHub, in quest’ordine. Verificata con `git merge-base --is-ancestor` la presenza di tutte e quattro le punte locali nel commit di integrazione `69a52c2`. Gate su quel commit: 13 test superati, 2,07 s, RSS massimo 53.002.240 byte, un job.
 
 Piano per la prossima prova: mostrare su Android le caselle conosciute del salvataggio 2101 e selezionarne una con un tocco. Usare il dump di selezione come riferimento. Prima del codice, scrivere un test sulla conversione del centro di due caselle in righe adiacenti: ignorare lo sfalsamento delle righe selezionerebbe una casella vicina. Verificare poi sull’emulatore che toccando (32,20) si selezioni Scout Patrol e che il tocco su (3,5) lasci nascosta l’unità. Conservare schermata e salvataggio in locale e annotare l’esito nel diario.
+
+## 16 dicembre 2026 — selezione al tocco sul Pixel 8a
+
+Con il visualizzatore del commit `0bcc07a`, Chrome su Android 16 ARM64 ha caricato il CSV 2101 della [scansione verificata](results/tile-selection.md). La pagina ha rilevato una mappa 48 × 48 con 21 caselle conosciute. La legenda locale `units.csv` associa l’ID 6 al nome Scout Patrol identificato in precedenza nel salvataggio. I tocchi sono stati inviati con `adb shell input tap` e il testo è stato riletto dalla pagina dopo ogni tocco.
+
+| Casella | Pixel sul display 1080 × 2400 | Testo osservato | Schermata locale |
+| --- | --- | --- | --- |
+| (32,20) | (635,1155), dopo scorrimento orizzontale | Casella (32,20): conosciuta, unità 6, Scout Patrol. | `.mac/touch/scout.png` |
+| (3,5) | (147,879), mappa riportata a sinistra | Casella (3,5): sconosciuta. | `.mac/touch/unknown.png` |
+
+Dump testuali locali in `.mac/touch/{scout,unknown}.json`. Il browser usa dati esportati dal runner. Il collegamento diretto tra salvataggio, caricatore ARM64 e interfaccia resta il prossimo esperimento.
+
+Controlli: due test Node superati per geometria e visibilità; gate con 13 test superati. Commit con gate: un job, 3,87 s, RSS massimo 60.702.720 byte. Sessione emulatore read-only: un job, 267,54 s, RSS massimo 3.410.722.816 byte. Emulatore e server HTTP arrestati.
