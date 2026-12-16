@@ -112,6 +112,9 @@ function loadNames(text, source) {
   }
 }
 
+if (new URLSearchParams(location.search).has("app")) {
+  for (const label of document.querySelectorAll("header label")) label.style.display = "none";
+}
 canvas.addEventListener("click", select);
 document.getElementById("mapFile").addEventListener("change", async (event) => {
   const file = event.target.files[0];
