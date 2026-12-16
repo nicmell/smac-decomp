@@ -1,4 +1,4 @@
-"""Compilation of the comparison runner for the host and for Android ARM64."""
+"""Compilation of the runners for the host and for Android ARM64."""
 
 import os
 import platform
@@ -7,6 +7,7 @@ from pathlib import Path
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 RUNNER_SOURCE = REPOSITORY / "runner" / "compare.c"
+LOAD_SOURCE = REPOSITORY / "runner" / "load.c"
 NDK_REVISION = "27.2.12479018"
 ANDROID_API = 29
 FLAGS = ("-std=gnu11", "-O2")
@@ -27,10 +28,15 @@ def _compile(command: list[str], output: Path) -> Path:
     return output
 
 
-def build_host_runner(lifted: Path, output: Path) -> Path:
-    """Compile the runner with the lifted C for this machine, with $CC or cc."""
+def build_host_runner(lifted: Path, output: Path, source: Path = RUNNER_SOURCE) -> Path:
+    """Compile a runner with the lifted C for this machine, with $CC or cc."""
     compiler = os.environ.get("CC", "cc")
-    return _compile([compiler, *FLAGS, str(RUNNER_SOURCE), str(lifted), "-o", str(output)], output)
+    return _compile([compiler, *FLAGS, str(source), str(lifted), "-o", str(output)], output)
+
+
+def build_load_runner(lifted: Path, output: Path) -> Path:
+    """Compile the save load runner with the lifted load path for this machine."""
+    return build_host_runner(lifted, output, LOAD_SOURCE)
 
 
 def find_ndk() -> Path:
@@ -55,13 +61,13 @@ def find_ndk() -> Path:
     raise BuildError(message)
 
 
-def build_android_runner(lifted: Path, output: Path) -> Path:
-    """Compile the runner with the lifted C for Android ARM64 with the pinned NDK."""
+def build_android_runner(lifted: Path, output: Path, source: Path = RUNNER_SOURCE) -> Path:
+    """Compile a runner with the lifted C for Android ARM64 with the pinned NDK."""
     host = {"Darwin": "darwin-x86_64", "Linux": "linux-x86_64"}.get(platform.system())
     if host is None:
         message = f"no NDK host toolchain for {platform.system()}"
         raise BuildError(message)
     clang = find_ndk() / "toolchains" / "llvm" / "prebuilt" / host / "bin" / "clang"
     target = f"--target=aarch64-linux-android{ANDROID_API}"
-    command = [str(clang), target, *FLAGS, str(RUNNER_SOURCE), str(lifted), "-o", str(output)]
+    command = [str(clang), target, *FLAGS, str(source), str(lifted), "-o", str(output)]
     return _compile(command, output)

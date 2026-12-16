@@ -2,6 +2,7 @@
 
 import hashlib
 import importlib.util
+import re
 import shutil
 import tarfile
 import tempfile
@@ -19,6 +20,7 @@ COMMIT = "904ac3129d0c9d05efbeec19a1dce6abbe7f5d26"
 ARCHIVE_URL = f"https://codeload.github.com/sp00nznet/pcrecomp/tar.gz/{COMMIT}"
 ARCHIVE_SHA256 = "02c667cda7e77e282b77bb9a91d944073de1a046c5e659c682746166371a4d14"
 RUNTIME_HEADER = Path("runtime") / "recomp32" / "recomp_types.h"
+SYMBOL = re.compile(r"\bsub_[0-9A-F]{8}\b")
 
 
 class DependencyError(Exception):
@@ -72,7 +74,9 @@ def _lift_one(generate: ModuleType, image: Image, function: Function) -> str:
         function.end,
     )
     covered = sum(instruction.size for instruction in instructions)
-    if covered != function.end - function.start or not instructions[-1].is_ret:
+    last = instructions[-1]
+    ends = last.mnemonic == "call" if function.noreturn_tail else last.is_ret
+    if covered != function.end - function.start or not ends:
         message = f"{function.name}: decoded {covered} bytes not ending in ret"
         raise DependencyError(message)
     lifter = generate.Lifter(iat_map={})
@@ -86,12 +90,19 @@ def _lift_one(generate: ModuleType, image: Image, function: Function) -> str:
 
 
 def lift(tree: Path, image: Image, functions: Sequence[Function]) -> str:
-    """Return one C translation unit with the lifted functions, callees first."""
+    """Return one C translation unit with the lifted functions.
+
+    The unit declares every routine that it defines or calls, so the routines
+    can come in any order and the callees that it does not define can come
+    from the runner.
+    """
     generate = _generate_module(tree)
     bodies = [_lift_one(generate, image, function) for function in functions]
+    symbols = sorted({symbol for body in bodies for symbol in SYMBOL.findall(body)})
     prelude = (
         f"/* Generated from terranx.exe by pcrecomp {COMMIT[:7]}. Do not edit. */\n"
         "#define RECOMP_GENERATED_CODE\n"
         '#include "recomp_types.h"\n\n'
     )
-    return prelude + "\n\n".join(bodies) + "\n"
+    declarations = "".join(f"void {symbol}(void);\n" for symbol in symbols)
+    return prelude + declarations + "\n" + "\n\n".join(bodies) + "\n"
