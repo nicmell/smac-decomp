@@ -304,3 +304,7 @@ Il runner ARM64 ora accetta `load guest.bin --map-csv < partita.SAV`. Sul Pixel 
 Dump locali in `.mac/direct-map/`: CSV dei due turni, rapporti del caricatore e log della verifica. Gate superato con 18 test. Misure con un job per comando: compilazione ARM64 1,84 s e RSS 80.625.664 byte; confronto sul dispositivo 0,59 s e RSS del processo host 9.388.032 byte; gate 3,48 s e RSS 53.690.368 byte; sessione emulatore 159,11 s e RSS 2.760.572.928 byte.
 
 Il runner si invoca dalla shell del dispositivo. Per il prossimo incremento si propone un APK di studio locale con un pulsante Apri salvataggio, il selettore documenti di Android e il visualizzatore già verificato. Il criterio di riuscita è passare da 2101 a 2102 dal selettore e mostrare il nuovo stato senza preparare un CSV sul Mac.
+
+## APK locale — prova di accettazione del selettore
+
+Sul Pixel 8a aprire 2101 e poi 2102 dal selettore documenti, nella stessa sessione. La prima schermata deve mostrare 4 basi e la seconda 5: un risultato precedente rimasto in cache mostrerebbe ancora 4. In entrambi i turni sono attese 21 caselle conosciute e l’unità 6 a (32,20). Annullare la scelta deve conservare la partita corrente; scegliere la prima metà del SAV 2101 deve segnalare il fallimento senza presentare i dati precedenti come appartenenti al file troncato.
