@@ -52,6 +52,25 @@ Per ogni caso il programma di confronto verifica il valore di EAX, la posizione 
 
 Con `--tile X Y`, ripetibile, dopo un caricamento riuscito i comandi chiamano le routine originali `is_known` (0x00579840) e `veh_at` (0x005BFE90) e stampano i loro risultati grezzi. `known-tiles K of N` conta le caselle per cui `is_known` restituisce un valore diverso da 0 per la fazione attiva, su tutte le N caselle della mappa. `tile X,Y is_known K veh_at V` riporta le due chiamate su una casella. `is_known 0` indica una casella mai vista dalla fazione. `veh_at -1` indica una casella senza unità; `veh_at` non tiene conto di ciò che la fazione conosce. Una casella fuori dalla mappa o con X + Y dispari, che non esiste nella griglia del gioco, stampa `invalid` senza chiamate al codice ospite.
 
+### Selezione a tocco su Android
+
+`viewer/` contiene una pagina HTML senza dipendenze. La pagina legge un CSV `x,y,is_known,veh_at`, come quelli scritti dalla prova di selezione, disegna le caselle come rombi sfalsati e descrive la casella toccata. Le caselle sconosciute sono scure e non mostrano unità, anche quando `veh_at` ne riporta una. Il nome di un’unità compare solo se un CSV `id,name` fornito a parte lo riporta. Senza quel file la pagina mostra il solo numero dell’unità.
+
+La pagina e i dati vanno in una directory temporanea fuori dal clone. Servono Python 3, adb e Chrome sul dispositivo.
+
+```sh
+dir=$(mktemp -d)
+cp viewer/index.html viewer/grid.js "$dir"/
+cp "/percorso/della/mappa.android.csv" "$dir"/map.csv
+cp "/percorso/dei/nomi.csv" "$dir"/units.csv   # facoltativo
+adb -s emulator-5554 reverse tcp:8000 tcp:8000
+python3 -m http.server 8000 --bind 127.0.0.1 --directory "$dir"
+```
+
+Sul dispositivo aprire `http://localhost:8000/` in Chrome. La pagina carica `map.csv` e `units.csv` dalla stessa directory. Se mancano, i due campi file in alto li leggono dal dispositivo. Al termine eseguire `adb -s emulator-5554 reverse --remove tcp:8000` e cancellare la directory temporanea.
+
+I test della pagina usano solo Node 20 o successivo: `node --test viewer/grid.test.js`. Il gate non li esegue.
+
 ## Controlli
 
 `uv run smac-gate` esegue tutti i controlli senza rete: lock delle dipendenze, ruff, mypy, clang-format, avvisi di clang con `-Weverything` sul C scritto a mano e i test di regressione. L’hook di pre-commit esegue lo stesso comando.

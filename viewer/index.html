@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Caselle conosciute</title>
+<style>
+  body { margin: 0; font: 16px system-ui, sans-serif; background: #111; color: #eee; }
+  header, #info { padding: 8px 12px; }
+  label { display: block; margin: 4px 0; }
+  #scroll { overflow: auto; }
+  canvas { display: block; touch-action: manipulation; }
+  #info { min-height: 3em; background: #222; }
+</style>
+</head>
+<body>
+<header>
+  <label>Mappa (x,y,is_known,veh_at): <input type="file" id="mapFile" accept=".csv,text/csv"></label>
+  <label>Nomi delle unità (id,name), facoltativo: <input type="file" id="namesFile" accept=".csv,text/csv"></label>
+  <div id="status">Caricamento di map.csv…</div>
+</header>
+<div id="info">Tocca una casella.</div>
+<div id="scroll"><canvas id="map"></canvas></div>
+<script type="module">
+import { parseMap, parseUnitNames, tileAt, tileCenter } from "./grid.js";
+
+const W = 28;
+const H = 14;
+const canvas = document.getElementById("map");
+const status = document.getElementById("status");
+const info = document.getElementById("info");
+let map = null;
+let names = new Map();
+let selected = null;
+
+function draw() {
+  if (!map) return;
+  const ratio = window.devicePixelRatio || 1;
+  const cssW = ((map.width + 1) * W) / 2;
+  const cssH = ((map.height + 1) * H) / 2;
+  canvas.style.width = `${cssW}px`;
+  canvas.style.height = `${cssH}px`;
+  canvas.width = Math.round(cssW * ratio);
+  canvas.height = Math.round(cssH * ratio);
+  const ctx = canvas.getContext("2d");
+  ctx.scale(ratio, ratio);
+  for (const tile of map.tiles.values()) {
+    const { px, py } = tileCenter(tile.x, tile.y, W, H);
+    ctx.beginPath();
+    ctx.moveTo(px, py - H / 2);
+    ctx.lineTo(px + W / 2, py);
+    ctx.lineTo(px, py + H / 2);
+    ctx.lineTo(px - W / 2, py);
+    ctx.closePath();
+    ctx.fillStyle = tile.known ? "#3a7d44" : "#2a2a2a";
+    ctx.fill();
+    ctx.strokeStyle = "#111";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    if (tile.unit !== null) {
+      ctx.beginPath();
+      ctx.arc(px, py, H / 4, 0, 2 * Math.PI);
+      ctx.fillStyle = "#e8e8e8";
+      ctx.fill();
+    }
+    if (selected === tile) {
+      ctx.strokeStyle = "#ffd400";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  }
+}
+
+function describe(tile) {
+  const where = `Casella (${tile.x},${tile.y})`;
+  if (!tile.known) return `${where}: sconosciuta.`;
+  if (tile.unit === null) return `${where}: conosciuta, nessuna unità.`;
+  const name = names.get(tile.unit);
+  return name
+    ? `${where}: conosciuta, unità ${tile.unit}, ${name}.`
+    : `${where}: conosciuta, unità ${tile.unit}, nome non fornito.`;
+}
+
+function select(event) {
+  if (!map) return;
+  const rect = canvas.getBoundingClientRect();
+  const hit = tileAt(event.clientX - rect.left, event.clientY - rect.top, W, H, map.width, map.height);
+  selected = hit ? (map.tiles.get(`${hit.x},${hit.y}`) ?? null) : null;
+  info.textContent = selected ? describe(selected) : "Fuori dalla mappa.";
+  draw();
+}
+
+function loadMap(text, source) {
+  try {
+    map = parseMap(text);
+    selected = null;
+    const known = [...map.tiles.values()].filter((t) => t.known).length;
+    status.textContent = `${source}: ${map.width} × ${map.height}, ${known} caselle conosciute.`;
+    info.textContent = "Tocca una casella.";
+    draw();
+  } catch (error) {
+    status.textContent = `${source}: ${error.message}`;
+  }
+}
+
+function loadNames(text, source) {
+  try {
+    names = parseUnitNames(text);
+    if (selected) info.textContent = describe(selected);
+  } catch (error) {
+    status.textContent = `${source}: ${error.message}`;
+  }
+}
+
+canvas.addEventListener("click", select);
+document.getElementById("mapFile").addEventListener("change", async (event) => {
+  const file = event.target.files[0];
+  if (file) loadMap(await file.text(), file.name);
+});
+document.getElementById("namesFile").addEventListener("change", async (event) => {
+  const file = event.target.files[0];
+  if (file) loadNames(await file.text(), file.name);
+});
+
+const mapResponse = await fetch("map.csv").catch(() => null);
+if (mapResponse?.ok) loadMap(await mapResponse.text(), "map.csv");
+else status.textContent = "map.csv non trovato: scegli un file.";
+const namesResponse = await fetch("units.csv").catch(() => null);
+if (namesResponse?.ok) loadNames(await namesResponse.text(), "units.csv");
+</script>
+</body>
+</html>
